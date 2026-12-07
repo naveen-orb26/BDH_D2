@@ -1,0 +1,14 @@
+# Python 3.11. Install: python -m venv .venv && .venv\Scripts\pip install -r requirements.txt
+pandas==3.1.2
+pyarrow==26.0.1
+duckdb==2.0.1
+drain3==0.9.11
+scikit-learn==1.9.1
+lightgbm==4.7.0
+shap==0.51.0
+langgraph==1.2.25
+langchain-core==1.9.2
+streamlit==1.68.0
+plotly==7.2.0
+pydantic==2.14.4
+python-dotenv==1.2.4

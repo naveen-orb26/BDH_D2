@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+data/
+artifacts/
+runs/
+*.zip
+*.tar.gz
+m1_output/
+outputs/
