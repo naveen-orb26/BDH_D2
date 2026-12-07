@@ -272,3 +272,104 @@ Prompt to paste with this file:
 > Using ONLY the facts in this file, create a 10–12 slide deck for a ≤5-minute pitch to Bosch engineers. One idea per slide, ≤5 bullets, ≤10 words per bullet, 2–3 sentences of speaker notes each. Numbers only from §9; show "TBD" otherwise. Turn the §4 diagram into the architecture slide. Engineering tone, no hype.
 
 Slides: title + pitch (§1) · problem (§2) · how it works (§3) · architecture (§4) · datasets (§5) · AI vs code (§7) · demo (§11) · results (§9) · honest limits (§7) · plan (§8).
+
+## 13. Glossary – every technical term in plain words
+The dashboard's **Glossary** tab shows this section. Example numbers come from real Day 1 runs (OpenSSH unless stated).
+
+### 13.1 From raw lines to a table
+| Term | Meaning |
+|---|---|
+| **Log line** | One text line a system writes, e.g. `Dec 10 06:55:46 LabSZ sshd[24200]: Failed password for root from 1.2.3.4 port 22 ssh2`. |
+| **Header / message** | The header is the fixed part at the start (time, component, level). The message is the free text after it. |
+| **Adapter** | A small piece of code per dataset (a regular expression) that splits each line into header fields and message. One file per dataset in `ingest/adapters/`. |
+| **Parse rate / unparsed lines** | Share of lines the adapter could split. Rule: ≥ 99 %. Unparsed lines are counted and shown, never hidden. |
+| **Component** | Which part of the system wrote the line (e.g. `sshd`, `KERNEL`, `dfs.DataNode`). |
+| **Level** | The severity the system itself gave the line (INFO, WARN, ERROR, FATAL…). HealthApp, OpenSSH and Proxifier have no level. |
+| **Masking** | Replacing the parts that change from line to line with placeholders before grouping: numbers → `<NUM>`, IP addresses → `<IP>`, hex values → `<HEX>`, HDFS block IDs → `<BLK>`, `host:port` → `<HOST>`. |
+| **Template = event type** | A message with its changing parts replaced by `<*>`, e.g. `Failed password for <*> from <IP> port <NUM> ssh2`. Millions of lines collapse into tens or hundreds of event types. IDs: `E12` = learned in the train period, `N3` = new (first seen after the train period). |
+| **Drain3** | The open-source algorithm that groups messages into templates. It puts messages into a tree by length and first words, then joins messages whose words match at least `sim_th` (a similarity threshold, e.g. 0.5 = half the words). |
+| **Learn → freeze → match** | Drain3 learns templates only from the train period, is then saved ("frozen") and only matches later lines. A later line that fits no learned template gets a new `N…` ID. That way "new event type" really means new compared to the past. |
+| **Template cache** | A table masked message → template ID, so each distinct message is looked up once (HDFS: 11 M lines, few distinct messages). |
+| **Category (rules)** | A keyword rule puts each template into error / timeout / warning / restart / auth / network / storage / info. E.g. a template containing "failed" or "exception" is `error`. |
+| **Error line / warning line** | Error = level is ERROR/FATAL/SEVERE/FAILURE/CRITICAL, **or** the template's category is `error`. Warning = level WARN or category warning/timeout. |
+| **Parquet / DuckDB** | Parquet = compressed column file format for big tables. DuckDB = an SQL engine that queries Parquet files directly, fast, without a database server. Only the pipeline writes Parquet; the dashboard and agents only read. |
+
+### 13.2 Units, splits and "normal"
+| Term | Meaning |
+|---|---|
+| **Unit** | The chunk of lines we judge as normal or anomalous. Every detector scores units, not single lines. |
+| **Session** | HDFS unit: all lines that mention one data block (`blk_…`). A line naming several blocks counts for each. HDFS labels are per block, so per session. |
+| **Time window** | Unit for the other 5 datasets: all lines in a fixed time slot (BGL 300 s, OpenSSH 600 s, HealthApp 600 s, Proxifier 5 s, Windows 5 s). Size rule: the largest size that still gives ≥ 200 non-empty windows in each split (BGL also: ≤ 10 % labelled-anomalous windows per split). |
+| **Count table (`counts.parquet`)** | One row per unit, one column per event type, value = how many lines of that type the unit has. Looks the same for all 6 systems; all detectors read it. |
+| **Chronological split 60/20/20** | Lines sorted by time: the first 60 % = **train** (learn what normal looks like), next 20 % = **validation** (pick thresholds), last 20 % = **test** (report results). Never shuffled, because we must predict the future from the past. |
+| **Baseline** | What a normal train unit looks like: median and MAD of lines, errors, warnings and new event types per unit, plus the typical count of each event type. OpenSSH: median 25 lines and 16 error lines per 10-minute window. |
+| **Median / MAD** | Median = middle value. MAD (median absolute deviation) = the median distance from the median; a spread measure that a few huge outliers cannot distort (unlike mean and standard deviation). |
+| **Labels** | Ground truth "this unit was really anomalous". Only HDFS (per block) and BGL (per line; first field `-` = normal) have them. |
+
+### 13.3 The detectors (D1, D2, D3, D5, SUP)
+Each detector gives every unit a **score**. A unit is **flagged** by that detector when score ≥ the detector's **threshold**.
+
+| ID | Name | How it works | Catches | Example / note |
+|---|---|---|---|---|
+| **D1** | New event type | Score = number of lines whose event type never appeared in the train period (`N…` templates). Fires on ≥ 1 such line (labelled sets: threshold picked on validation, BGL = 2 lines). | Something the system has never said before: a new error message, a new code path. | OpenSSH `W20180105T1410`: 36 lines of the new type "Received disconnect … Normal Shutdown". Noisy on BGL, where new messages keep appearing in normal periods. |
+| **D2** | Unusual event mix (count-vector distance) | Take log(1 + count) for every event type in a unit = a vector. PCA (principal component analysis) finds the few main patterns normal train units follow. Score = how much of the unit is **not** explained by those patterns (squared "residual" distance). | Units with a normal volume but a strange **combination** of events, e.g. a step that usually follows another is missing. | Best unsupervised detector on HDFS (test F1 0.890). |
+| **D3** | Spike (robust z-score) | z = (value − train median) / (1.4826 × MAD), for line count and error count. 1.4826 makes MAD comparable to a standard deviation. Score = the larger z. Never fires below z = 3.5. "Error spike" = the error z is the one above threshold. | Bursts: floods of lines or errors. | OpenSSH `W20180102T0600`: 1,635 lines vs median 25 → z ≈ 57, above the threshold 54.7 → volume spike. |
+| **D4** | n-gram sequence | Planned: rare sequences of event types. **Cut on Day 1** (first in the agreed cut order). | — | — |
+| **D5** | IsolationForest | An ensemble of 200 random trees that keep splitting the data at random. Points that get isolated in few splits are unusual. Score = how easy the unit is to isolate (higher = more anomalous). Explained with SHAP. | Rare units in any direction, including combinations of event types. | Most precise on BGL (test precision 0.988, recall 0.338). |
+| **SUP** | Supervised LightGBM | A gradient-boosted tree model trained on the **labels** of train units (HDFS, BGL only). Score = predicted probability "anomalous". | What looked like past labelled failures. | HDFS test F1 0.992; BGL test F1 0.155 because BGL changes over its 215 days. Shown for comparison; not available on unlabelled data. |
+
+| Term | Meaning |
+|---|---|
+| **Supervised / unsupervised** | Supervised = learns from labels. Unsupervised = learns only what normal looks like and needs no labels, so it works on all 6 datasets. D1–D5 are unsupervised. |
+| **Threshold (frozen)** | The score above which a detector flags. Chosen once on the validation split, then saved in `thresholds.json` and never changed on test. Labelled sets: the value with the best F1 on validation. Unlabelled sets: the 99th percentile of validation scores (so about 1 % of normal-looking validation units would be flagged). |
+| **Vote** | Combining the detectors. `vote_any` = at least one unsupervised detector fired; `vote_2plus` = at least two fired. |
+| **Score (× threshold)** | The anomaly's score in the table = the strongest detector's score divided by its threshold, capped at 10. 1.0 = just at the threshold; 3.0 = three times over. |
+| **Severity** | **High** = ≥ 2 detectors fired, or an error spike. **Medium** = 1 detector at ≥ 1.5 × its threshold. **Low** = 1 detector just over its threshold. Shown with colour, shape and the word. |
+| **Anomaly ID** | `A-…`: a hash of (dataset, unit, start, end, detectors), so the same anomaly always gets the same ID. |
+
+### 13.4 Evidence and explanations
+| Term | Meaning |
+|---|---|
+| **Evidence / evidence ID** | Proof attached to every anomaly, each with an ID `EV-…`. Kinds: **window_stats** (unit vs baseline: lines, errors, new types), **template** (the event types most above their normal count), **log_lines** (file + exact line numbers of up to 10 raw lines: new event types first, then the unit's top types, then errors), **shap**, **counterfactual**. |
+| **SHAP** | A method that splits a model's score into a contribution per input. Here: how much each event type pushed the unit **towards** anomalous (positive value) for D5 or SUP. Example: `E19 (+1.285)` = event type E19 is the biggest reason D5 flagged this unit. Computed for the top 100 anomalies overall + top 100 in test. |
+| **Counterfactual** | "What is the smallest change that would make this unit look normal?" We take the most-blamed event types one by one, set each to its normal (train-median) count and re-score, until the score drops below the threshold. Example: "N2 36 → 0: score 14.724 → 1.685 (threshold 14.480)". |
+| **Faithfulness** | Check that an explanation is real: removing the top SHAP event types must lower the score. The counterfactual is that check in action. |
+
+### 13.5 Measuring results
+| Term | Meaning |
+|---|---|
+| **Precision** | Of the units we flagged, the share that were really anomalous. Low precision = many false alarms. |
+| **Recall** | Of the really anomalous units, the share we flagged. Low recall = missed incidents. |
+| **F1** | One number combining both: 2 × P × R / (P + R). 1.0 = perfect. |
+| **MCC** | Matthews correlation coefficient, from −1 to 1: 0 = no better than guessing, 1 = perfect. It stays honest when anomalies are rare (accuracy does not: flagging nothing on HDFS would be 98 % "accurate"). |
+| **PR-AUC** | Area under the precision-recall curve: quality of the score over **all** possible thresholds (1.0 = perfect ranking). Tells whether a better threshold could help. |
+| **False alarms per day** | Normal test units flagged, divided by the days the test period covers. HDFS numbers are high because HDFS has ~120 k sessions in a test period of a few hours. |
+| **Synthetic injection** | For datasets without labels: we take 50 normal-looking test units and add a fake problem in the count table: an **error burst** (extra error lines: 3×, 10× and 30× the normal 95th-percentile error count), an **unseen event** (5 lines of a brand-new event type; only D1 can see it, by design) or a **volume spike** (all counts × 5). **Detection rate** = share of those units the frozen detectors flag. **Clean flag rate** = share of the same units flagged *before* injection. Always marked SYNTHETIC: it shows the detectors react, not real-world accuracy. |
+| **Pseudo-labels (OpenSSH)** | Labels made by a rule, not by people: a window is a "failed-login burst" if its failed-login lines ≥ max(train 95th percentile, 20) = 570 per 10 min. Always marked PSEUDO. |
+| **95th percentile (p95)** | The value 95 % of units stay below. |
+| **Parser accuracy: GA / PA** | On the LogHub 2k-line samples, which come with true templates. **Grouping accuracy (GA)** = share of lines put in exactly the right group. **Parsing accuracy (PA)** = share of lines whose template text is exactly right (after writing every variable as `<*>`). |
+| **Rerun diff** | Run the pipeline twice and compare a hash (fingerprint) of every output table. 0 differences = fully repeatable (fixed seed 42, fixed config, frozen thresholds). |
+
+### 13.6 Early signals
+| Term | Meaning |
+|---|---|
+| **Burst** | A run of consecutive anomalous windows, counted once. Labelled sets: labelled-anomalous windows. Unlabelled sets: High-severity flags. |
+| **Early signal / lead time** | A flag on a still-normal window (or a Medium/Low flag) in the 60 minutes before a burst. Lead time = minutes between that flag and the burst start. |
+| **Chance rate** | How often **any** other window also has such a flag in the 60 minutes before it. An early signal only means something if its rate is clearly above chance. BGL: 0.649 vs chance 0.735 → no early-warning value yet. |
+
+### 13.7 Agents
+| Term | Meaning |
+|---|---|
+| **Agent** | A step that decides what to do next and calls tools; with an LLM it reasons in text, without one it follows fixed rules (the **rules path**). Principle: agents decide, tools compute, code gates. |
+| **Tool** | A plain Python function an agent may call (`get_anomalies`, `get_raw_lines`, `explain_shap`, …). Tools compute every number. |
+| **LangGraph** | The library that wires the agents into a graph (who runs after whom, loops, state, checkpoints). |
+| **LLM** | Large language model (e.g. Claude, GPT, Gemini). **Not connected yet**; every agent runs its rules path. |
+| **Orchestrator** | Makes the step plan (parser → log analysis → critic → gate) and checks its order against a dependency list; replans up to 2 times if a step fails. |
+| **Parser agent** | Checks the data is parsed (≥ 99 %); runs the pipeline if outputs are missing. With an LLM: proposes a layout for a new format and names templates (both checked by code). |
+| **Log Analysis agent** | Reads the profile, picks detectors from the registry, investigates the top 10 anomalies (test split first, ≤ 8 tool calls each), and drafts findings with evidence IDs. |
+| **Critic agent** | Checks every finding: are all numbers in the facts, do all evidence IDs exist, no overclaiming words ("causes", "proves"), right severity, line count recomputed from the data. "Revise" (max 2 rounds) or "approved". |
+| **Code gate / validator** | Final check by plain code: any number or ID not in the facts → the findings are replaced by the rules-only summary. Hard rule: the LLM never produces a number. |
+| **Facts JSON** | Everything the agents may say, as data (`artifacts/<dataset>/facts.json`). Every number in a finding must appear here. |
+| **Findings** | The agents' output (`findings.json`): top anomalies, early signals, affected components, evaluation summary, and who wrote it (`generated_by`). |
+| **Trace** | A log of every agent step and tool call (`runs/<dataset>_*.jsonl`), shown in the Agent trace tab. |
+| **Registry** | The fixed list of detectors an agent may choose from (`detect/registry.py`). Agents can't invent new ones. |
