@@ -25,10 +25,12 @@ from logpulse.ingest.store import connect
 # ---- masking: replace values that change between lines (order matters) ----
 MASKS = [
     (re.compile(r"blk_-?\d+"), "<BLK>"),
+    (re.compile(r"(?<!\S)[\w.-]+\.[A-Za-z]{2,}:\d+\b"), "<HOST>"),            # host.domain:port
     (re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?![\d.])"), "<IP>"),
     (re.compile(r"0x[0-9a-fA-F]+"), "<HEX>"),
     (re.compile(r"\b[0-9a-fA-F]*\d[0-9a-fA-F]*[a-fA-F][0-9a-fA-F]*\b|\b[0-9a-fA-F]*[a-fA-F][0-9a-fA-F]*\d[0-9a-fA-F]*\b"),
      "<HEX>"),
+    (re.compile(r"\b\d{1,3}(?:,\d{3})+\b"), "<NUM>"),                           # 1,234,567
     (re.compile(r"\b\d+(?:\.\d+)*\b"), "<NUM>"),
 ]
 LEVEL_MAP = {"WARNING": "WARN", "INFORMATION": "INFO", "ERR": "ERROR"}
@@ -47,9 +49,10 @@ CATEGORIES = [
 CATEGORY_RES = [(c, re.compile(p, re.I)) for c, p in CATEGORIES]
 
 
-def mask(s: pd.Series) -> pd.Series:
+def mask(s: pd.Series, extra: list | None = None) -> pd.Series:
+    """Adapter-specific masks (adapter.EXTRA_MASKS) run first, then the shared MASKS."""
     out = s.fillna("")
-    for rx, token in MASKS:
+    for rx, token in [(re.compile(p), t) for p, t in (extra or [])] + MASKS:
         out = out.str.replace(rx, token, regex=True)
     return out.str.replace(r"\s+", " ", regex=True).str.strip()
 
@@ -83,7 +86,7 @@ def iter_lines(path: Path, chunk: int, max_lines: int | None):
     with open(path, "rb") as f:
         for line in f:
             n += 1
-            buf.append(line.decode("utf-8", "replace").rstrip("\r\n"))
+            buf.append(line.decode("utf-8", "replace").rstrip("\r\n").lstrip("﻿"))   # drop a BOM
             if len(buf) >= chunk:
                 yield first, buf
                 first, buf = n + 1, []
@@ -112,7 +115,7 @@ def pass1_stage(dataset: str, path: Path, staging: Path, max_lines: int | None) 
             unparsed_examples += [lines[i][:200] for i in (~ok).to_numpy().nonzero()[0][:5 - len(unparsed_examples)]]
         df = df[ok].copy()
         df["level"] = df["level"].str.upper().replace(LEVEL_MAP) if df["level"].notna().any() else df["level"]
-        df["masked"] = mask(df["message"])
+        df["masked"] = mask(df["message"], getattr(adapter, "EXTRA_MASKS", None))
         df = df.drop(columns=["message"])
         df["component"] = df["component"].astype("string")
         df["level"] = df["level"].astype("string")
@@ -166,7 +169,10 @@ def pass2_templates(dataset: str, staging: Path, out_dir: Path, art_dir: Path, f
     novel = TemplateMiner(persistence_handler=None, config=drain_config(adapter.DRAIN))
     n_matched = n_new = 0
     for m in other_msgs["masked"]:
-        c = miner.match(m, full_search_strategy="never")
+        # same similarity rule Drain uses while learning (sim >= sim_th), but the frozen tree is not changed.
+        # (drain3's match() demands an exact match, which turns every slight variant into a "new" event type)
+        tokens = miner.drain.get_content_as_tokens(m)
+        c = miner.drain.tree_search(miner.drain.root_node, tokens, miner.drain.sim_th, True)
         if c is not None:
             mapping[m] = "E" + str(c.cluster_id)
             n_matched += 1

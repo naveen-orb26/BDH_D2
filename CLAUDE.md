@@ -68,34 +68,34 @@ Tools return an `AnomalyReport` (Pydantic): anomaly + evidence + shap_top_k + co
 12. Real results go into PROJECT-CONTEXT §9 with how they were measured.
 
 ## Phases
-Mark `[x]` as items finish. **Current phase: 0.**
+Mark `[x]` as items finish. **Current phase: Day 1 done (Phases 0–2); waiting for "go to Day 2".**
 
 ### Phase 0 – Setup 
-- [ ] Repo skeleton as above; `requirements.txt` (pandas, pyarrow, duckdb, drain3, scikit-learn, lightgbm, shap, langgraph, langchain-core, streamlit, plotly, pydantic, python-dotenv); `.env.example`; `.gitignore`
-- [ ] `common/config.py` (paths from env var `LOGPULSE_DATA`, default `D:\bosch\data`), `common/schema.py`, `common/ids.py`
-- [ ] Download script `ingest/download.py`: Proxifier, HealthApp, OpenSSH, BGL, HDFS_v1, LogHub 2k samples; Windows streamed separately
-- [ ] `cli.py` skeleton with `profile`, `parse`, `detect`, `evaluate`, `analyse` commands
+- [x] Repo skeleton as above; `requirements.txt` (pandas, pyarrow, duckdb, drain3, scikit-learn, lightgbm, shap, langgraph, langchain-core, streamlit, plotly, pydantic, python-dotenv); `.env.example`; `.gitignore`
+- [x] `common/config.py` (paths from env var `LOGPULSE_DATA`, default `D:\bosch\data`), `common/schema.py`, `common/ids.py`
+- [x] Download script `ingest/download.py`: Proxifier, HealthApp, OpenSSH, BGL, HDFS_v1, LogHub 2k samples; Windows streamed separately
+- [x] `cli.py` skeleton with `profile`, `parse`, `detect`, `evaluate`, `analyse` commands
 **Done when:** `python -m logpulse.cli parse --dataset proxifier --sample` parses the 2k sample and prints the template count.
 
 ### Phase 1 – Milestone 1: Setup & Exploration 
-- [ ] Adapters for all 6: header regex → ts, component, level, message (+ session_id for HDFS, label for HDFS/BGL)
-- [ ] Drain3 learn on the train period → freeze → match the rest; cache masked message → template_id
-- [ ] `events.parquet`, `templates.parquet` per dataset
-- [ ] `profile.json` per dataset: lines, time span, components, levels, template count, label ratio, unparsed rate, parse time
-- [ ] Chunking → `units.parquet`, `counts.parquet`; window size chosen so each split has enough units (print the counts)
-- [ ] Baseline metrics per unit: volume, error/warn rate, new templates
-- [ ] Parser accuracy (grouping + parsing accuracy) on the 2k samples
-- [ ] UI page: dataset picker, profile table, timeline (volume, error rate, top event types)
+- [x] Adapters for all 6: header regex → ts, component, level, message (+ session_id for HDFS, label for HDFS/BGL)
+- [x] Drain3 learn on the train period → freeze → match the rest; cache masked message → template_id
+- [x] `events.parquet`, `templates.parquet` per dataset
+- [x] `profile.json` per dataset: lines, time span, components, levels, template count, label ratio, unparsed rate, parse time
+- [x] Chunking → `units.parquet`, `counts.parquet`; window size chosen so each split has enough units (print the counts)
+- [x] Baseline metrics per unit: volume, error/warn rate, new templates
+- [x] Parser accuracy (grouping + parsing accuracy) on the 2k samples
+- [x] UI page: dataset picker, profile table, timeline (volume, error rate, top event types)
 **Done when:** for every dataset we can show format, fields, components, time range, labels, event types and trends, with real numbers in §9.
 
 ### Phase 2 – Milestone 2: Anomaly Detection + Log Analysis Agent 
-- [ ] D1 new event type, D2 count-vector distance, D3 robust z-score spike (Must)
-- [ ] D5 IsolationForest + SHAP; counterfactual (Should); LightGBM on HDFS/BGL (Should); D4 n-gram (Could)
-- [ ] Vote → severity (≥2 detectors or an error spike = High)
-- [ ] Evidence: each anomaly → raw log lines (file + line numbers), top templates, unit vs baseline
-- [ ] Evaluator: P/R/F1/MCC on HDFS/BGL test split; injected-anomaly detection rate on the other 4
-- [ ] Agents in LangGraph: Orchestrator → Parser → Log Analysis → Critic (loop ≤2) → Code gate → findings; rules fallback; trace to `runs/*.jsonl`
-- [ ] UI: anomaly table, evidence drawer, SHAP bars, evaluation panel, agent trace
+- [x] D1 new event type, D2 count-vector distance, D3 robust z-score spike (Must)
+- [x] D5 IsolationForest + SHAP; counterfactual (Should); LightGBM on HDFS/BGL (Should); D4 n-gram (Could) — *D4 n-gram cut (first in the cut order)*
+- [x] Vote → severity (≥2 detectors or an error spike = High)
+- [x] Evidence: each anomaly → raw log lines (file + line numbers), top templates, unit vs baseline
+- [x] Evaluator: P/R/F1/MCC on HDFS/BGL test split; injected-anomaly detection rate on the other 4
+- [x] Agents in LangGraph: Orchestrator → Parser → Log Analysis → Critic (loop ≤2) → Code gate → findings; rules fallback; trace to `runs/*.jsonl`
+- [x] UI: anomaly table, evidence drawer, SHAP bars, evaluation panel, agent trace
 **Done when:** the Day 1 demo script (PROJECT-CONTEXT §11) runs live end to end.
 
 ## Day 2 starts here. Only begin when the team says "go to Day 2".
