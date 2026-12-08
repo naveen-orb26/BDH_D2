@@ -3,10 +3,12 @@
     .venv\\Scripts\\streamlit run logpulse/ui/app.py --server.address 127.0.0.1
 """
 import json
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SHARE_MODE = os.environ.get("LOGPULSE_SHARE") == "1"     # set by share.ps1: read-only view for a public link
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -116,12 +118,15 @@ ready = [d for d in DATASETS if (processed(d) / "profile.json").exists()]
 st.sidebar.title("LogPulse")
 st.sidebar.caption("Agents decide · tools compute · code gates")
 ds = st.sidebar.selectbox("Dataset", ready, index=ready.index("bgl") if "bgl" in ready else 0)
-no_llm = st.sidebar.toggle("No LLM (rules path)", value=True)
-if st.sidebar.button("Run agents now"):
-    from logpulse.agents.graph import run_agents
-    with st.spinner("Orchestrator → Parser → Log Analysis → Critic → Gate"):
-        run_agents(ds, no_llm=no_llm)
-    st.cache_data.clear()
+if SHARE_MODE:       # public link: visitors can look, but cannot run anything or overwrite results
+    st.sidebar.info("Shared view (read-only). Results were produced on the team's laptop.")
+else:
+    no_llm = st.sidebar.toggle("No LLM (rules path)", value=True)
+    if st.sidebar.button("Run agents now"):
+        from logpulse.agents.graph import run_agents
+        with st.spinner("Orchestrator → Parser → Log Analysis → Critic → Gate"):
+            run_agents(ds, no_llm=no_llm)
+        st.cache_data.clear()
 st.sidebar.markdown("**Mode:** " + ("labelled (real labels)" if ds in LABELLED else
                                     "unlabelled: results are SYNTHETIC / PSEUDO"))
 
