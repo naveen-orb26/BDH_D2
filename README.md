@@ -47,13 +47,17 @@ Open http://127.0.0.1:8501. Useful commands:
 | `.venv\Scripts\python -m tests.test_agents` | Critic + code gate reject an invented number (then re-run `analyse --dataset openssh`) |
 
 ## 3. Share the dashboard with a link
-The app keeps running on this laptop (data never leaves it); a free Cloudflare quick tunnel gives a public link.
+The app keeps running on this laptop (data never leaves it); an **ngrok** tunnel gives a public link.
 
-Install cloudflared once:
-
-```powershell
-winget install --id Cloudflare.cloudflared
-```
+One-time setup:
+1. Install ngrok:
+   ```powershell
+   winget install --id Ngrok.Ngrok
+   ```
+2. Sign up free at https://dashboard.ngrok.com and copy your token from
+   https://dashboard.ngrok.com/get-started/your-authtoken
+3. Open `.env` (in the repo folder, next to `share.ps1`) and add the line
+   `NGROK_AUTHTOKEN=<your token>`. `.env` is gitignored, so the token never goes to GitHub.
 
 Then (close any dashboard already running on port 8501 first):
 
@@ -61,16 +65,18 @@ Then (close any dashboard already running on port 8501 first):
 powershell -ExecutionPolicy Bypass -File share.ps1
 ```
 
-It starts the dashboard in **read-only share mode** and prints a link like `https://xxxx.trycloudflare.com`.
-Press Ctrl+C to stop both.
+It starts the dashboard in **read-only share mode** and prints a link like `https://xxxx.ngrok-free.app`.
+Press Ctrl+C to stop both. Without an ngrok account you can try `-Tunnel cloudflare` (needs
+`winget install --id Cloudflare.cloudflared`), but Cloudflare often refuses free tunnels on shared networks (HTTP 429).
 
 Know the limits:
 - The link works only while this laptop is on and the script window is open.
 - The link is random and **changes every time** you restart the script.
+- ngrok free shows visitors a one-time warning page first; they click **Visit Site**.
 - **Anyone with the link can view** the dashboard (no login). Share mode hides the "Run agents now" button, so
   visitors cannot run anything or change results.
 - Speed depends on the laptop's upload. For the live judging demo, show the dashboard on the laptop itself.
-- Logs: `runs\share_streamlit*.log`, `runs\share_cloudflared*.log`.
+- Logs: `runs\share_streamlit*.log`, `runs\share_ngrok*.log` (or `share_cloudflare*`).
 
 ## 4. Layout
 
@@ -84,5 +90,5 @@ logpulse/
   eval/     evaluator, synthetic injection, parser accuracy, rerun diff, report
   ui/       Streamlit dashboard
   cli.py    python -m logpulse.cli <command> --dataset <name|all>
-share.ps1   dashboard + Cloudflare tunnel
+share.ps1   dashboard + ngrok tunnel (share link)
 ```

@@ -1,16 +1,31 @@
-# share.ps1 - start the LogPulse dashboard on this laptop and share it through a Cloudflare quick tunnel.
+# share.ps1 - start the LogPulse dashboard on this laptop and share it through a tunnel.
 #
-#   powershell -ExecutionPolicy Bypass -File share.ps1            (port 8501)
+#   powershell -ExecutionPolicy Bypass -File share.ps1                      (port 8501, ngrok)
 #   powershell -ExecutionPolicy Bypass -File share.ps1 -Port 8502
+#   powershell -ExecutionPolicy Bypass -File share.ps1 -Tunnel cloudflare   (free quick tunnel, no account)
 #
-# The app itself still listens only on 127.0.0.1. cloudflared makes an outgoing connection to Cloudflare
-# and prints a public https://....trycloudflare.com link. Anyone with the link can VIEW the dashboard
-# (read-only: the "Run agents now" button is hidden). Press Ctrl+C to stop both.
-param([int]$Port = 8501)
+# The app itself still listens only on 127.0.0.1. The tunnel makes an outgoing connection and prints a
+# public https link. Anyone with the link can VIEW the dashboard (read-only: the "Run agents now" button
+# is hidden). Press Ctrl+C to stop both.
+#   ngrok      = needs ngrok (winget install --id Ngrok.Ngrok) and NGROK_AUTHTOKEN=... in .env (free account)
+#   cloudflare = needs cloudflared (winget install --id Cloudflare.cloudflared); can fail with HTTP 429
+#                when Cloudflare rate-limits free tunnels from your network
+param([int]$Port = 8501, [ValidateSet("ngrok", "cloudflare")][string]$Tunnel = "ngrok")
 
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 Set-Location $root
+
+# Find an exe on PATH, else in the usual install folders (winget does not refresh PATH in an open window).
+function Find-Exe($name, $globs) {
+    $c = Get-Command $name -ErrorAction SilentlyContinue
+    if ($c) { return $c.Source }
+    foreach ($g in $globs) {
+        $hit = Get-ChildItem -Path $g -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($hit) { return $hit.FullName }
+    }
+    return $null
+}
 
 # ---- checks ----
 $streamlit = Join-Path $root ".venv\Scripts\streamlit.exe"
@@ -20,28 +35,59 @@ if (-not (Test-Path $streamlit)) {
     Write-Host "  .venv\Scripts\pip install -r requirements.txt"
     exit 1
 }
-$cf = (Get-Command cloudflared -ErrorAction SilentlyContinue).Source
-if (-not $cf) {
-    foreach ($p in @("C:\Program Files (x86)\cloudflared\cloudflared.exe", "C:\Program Files\cloudflared\cloudflared.exe")) {
-        if (Test-Path $p) { $cf = $p }
+if ($Tunnel -eq "ngrok") {
+    $exe = Find-Exe "ngrok" @("$env:LOCALAPPDATA\Microsoft\WinGet\Links\ngrok.exe",
+                              "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Ngrok.Ngrok*\ngrok.exe")
+    if (-not $exe) {
+        Write-Host "ngrok is not installed. Install it once:  winget install --id Ngrok.Ngrok" -ForegroundColor Red
+        exit 1
     }
-}
-if (-not $cf) {
-    Write-Host "cloudflared is not installed. Install it once, then run this script again:" -ForegroundColor Red
-    Write-Host "  winget install --id Cloudflare.cloudflared"
-    exit 1
+    # The token lives only in .env (gitignored). ngrok reads it from the NGROK_AUTHTOKEN variable.
+    $envFile = Join-Path $root ".env"
+    if (Test-Path $envFile) {
+        $line = Select-String -Path $envFile -Pattern "^\s*NGROK_AUTHTOKEN\s*=\s*(\S+)" | Select-Object -First 1
+        if ($line) { $env:NGROK_AUTHTOKEN = $line.Matches[0].Groups[1].Value.Trim('"', "'") }
+    }
+    if (-not $env:NGROK_AUTHTOKEN) {
+        Write-Host "No ngrok token. Put this line in .env (token from https://dashboard.ngrok.com/get-started/your-authtoken):" -ForegroundColor Red
+        Write-Host "  NGROK_AUTHTOKEN=your-token"
+        exit 1
+    }
+} else {
+    $exe = Find-Exe "cloudflared" @("C:\Program Files (x86)\cloudflared\cloudflared.exe", "C:\Program Files\cloudflared\cloudflared.exe")
+    if (-not $exe) {
+        Write-Host "cloudflared is not installed. Install it once:  winget install --id Cloudflare.cloudflared" -ForegroundColor Red
+        exit 1
+    }
 }
 
 $logDir = Join-Path $root "runs"
 New-Item -ItemType Directory -Force $logDir | Out-Null
 $appLog = Join-Path $logDir "share_streamlit.log"
 $appErr = Join-Path $logDir "share_streamlit.err.log"
-$cfLog = Join-Path $logDir "share_cloudflared.log"
-$cfOut = Join-Path $logDir "share_cloudflared.out.log"
-if (Test-Path $cfLog) { Remove-Item $cfLog }
+$tunLog = Join-Path $logDir "share_$Tunnel.log"
+$tunErr = Join-Path $logDir "share_$Tunnel.err.log"
+
+# Start the tunnel process and wait up to 45 s for its public link to appear in $logFile.
+# Returns @{proc=...; url=...}; url is $null if it failed (the process is then stopped).
+function Start-ShareTunnel($exe, $argList, $outFile, $errFile, $logFile, $pattern) {
+    foreach ($f in @($outFile, $errFile)) { if (Test-Path $f) { Remove-Item $f } }
+    $proc = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput $outFile -RedirectStandardError $errFile -ArgumentList $argList
+    for ($i = 0; $i -lt 45; $i++) {
+        Start-Sleep -Seconds 1
+        if (Test-Path $logFile) {
+            $m = Select-String -Path $logFile -Pattern $pattern -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($m) { return @{ proc = $proc; url = $m.Matches[0].Value } }
+        }
+        if ($proc.HasExited) { break }
+    }
+    if (-not $proc.HasExited) { taskkill /PID $proc.Id /T /F | Out-Null }
+    return @{ proc = $null; url = $null }
+}
 
 $app = $null
-$tunnel = $null
+$tunnelProc = $null
 try {
     # ---- 1. dashboard (read-only share mode, bound to 127.0.0.1) ----
     $env:LOGPULSE_SHARE = "1"
@@ -65,21 +111,24 @@ try {
     Write-Host "Dashboard is up." -ForegroundColor Green
 
     # ---- 2. tunnel ----
-    Write-Host "Opening Cloudflare tunnel ..."
-    $tunnel = Start-Process -FilePath $cf -PassThru -WindowStyle Hidden `
-        -RedirectStandardOutput $cfOut -RedirectStandardError $cfLog `
-        -ArgumentList @("tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:$Port")
-    $url = $null
-    for ($i = 0; $i -lt 60; $i++) {
-        Start-Sleep -Seconds 1
-        if (Test-Path $cfLog) {
-            $m = Select-String -Path $cfLog -Pattern "https://[a-z0-9-]+\.trycloudflare\.com" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($m) { $url = $m.Matches[0].Value; break }
-        }
-        if ($tunnel.HasExited) { break }
+    Write-Host "Opening $Tunnel tunnel ..."
+    if ($Tunnel -eq "ngrok") {
+        # --log stdout writes "url=https://....ngrok-free.app" (or .dev) once the tunnel is up
+        $r = Start-ShareTunnel $exe @("http", "http://127.0.0.1:$Port", "--log", "stdout", "--log-format", "logfmt") `
+            $tunLog $tunErr $tunLog "https://[a-z0-9.-]+\.ngrok(-free)?\.(app|dev|io)"
+        $errPattern = "lvl=(eror|crit)|ERR_NGROK"
+    } else {
+        # cloudflared logs to stderr
+        $r = Start-ShareTunnel $exe @("tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:$Port") `
+            $tunErr $tunLog $tunLog "https://[a-z0-9-]+\.trycloudflare\.com"
+        $errPattern = "failed|ERR"
     }
+    $tunnelProc = $r.proc; $url = $r.url
     if (-not $url) {
-        Write-Host "Tunnel did not start. See $cfLog" -ForegroundColor Red
+        $why = Select-String -Path $tunLog, $tunErr -Pattern $errPattern -ErrorAction SilentlyContinue | Select-Object -Last 1
+        if ($why) { Write-Host "  $Tunnel says: $($why.Line.Trim())" -ForegroundColor Yellow }
+        Write-Host "Tunnel did not start. Full log: $tunLog" -ForegroundColor Red
+        Write-Host "The dashboard itself works locally: http://127.0.0.1:$Port (stopping it now)."
         exit 1
     }
 
@@ -88,12 +137,13 @@ try {
     Write-Host "  Local view:       http://127.0.0.1:$Port"
     Write-Host ""
     Write-Host "  Read-only view. Anyone with the link can see it. The link changes every time you restart."
+    if ($Tunnel -eq "ngrok") { Write-Host "  (ngrok free shows visitors a one-time warning page first: they click Visit Site.)" }
     Write-Host "  Keep this window open; press Ctrl+C to stop sharing."
-    while (-not $app.HasExited -and -not $tunnel.HasExited) { Start-Sleep -Seconds 2 }
+    while (-not $app.HasExited -and -not $tunnelProc.HasExited) { Start-Sleep -Seconds 2 }
     Write-Host "A process stopped (see the logs in runs\share_*.log)." -ForegroundColor Yellow
 }
 finally {
-    foreach ($p in @($tunnel, $app)) {
+    foreach ($p in @($tunnelProc, $app)) {
         # /T = the whole process tree (streamlit.exe starts a python child)
         if ($p -and -not $p.HasExited) { taskkill /PID $p.Id /T /F | Out-Null }
     }
