@@ -7,7 +7,7 @@ its rules path. Every call: timeout, one retry, then None (= caller uses its rul
 import json
 import os
 import re
-
+ 
 TIMEOUT_S = 30
 KEY_FOR = {"google_genai": "GOOGLE_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
 _IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?![\d.])")

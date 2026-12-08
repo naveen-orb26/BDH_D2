@@ -15,7 +15,7 @@ DEPENDS = {"parser": [], "log_analysis": ["parser"], "correlation": ["log_analys
 DEFAULT_PLAN = ["parser", "log_analysis", "correlation", "prediction", "critic", "gate"]
 SECTION_OWNER = {"top_anomalies": "log_analysis", "early_signals": "log_analysis", "event_chains": "correlation",
                  "risk": "prediction"}
-MAX_REPLANS = 2
+MAX_REPLANS = 2 
 
 
 def plan_ok(plan: list[str], done: list[str]) -> tuple[bool, str]:

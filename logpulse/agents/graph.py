@@ -10,7 +10,7 @@ import time
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
-from logpulse.agents import llm
+from logpulse.agents import llm 
 from logpulse.agents.critic import critic, route_after_critic
 from logpulse.agents.gate import gate
 from logpulse.agents.correlation import correlation

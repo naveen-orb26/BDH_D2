@@ -10,7 +10,7 @@ Bursts of onStandStepChanged, calculateCaloriesWithCache and calculateAltitudeWi
 
 ## Likely origin
 The app recalculating cached totals after a sync or sensor reconnect; can drain battery if it loops.
-
+ 
 ## Actions
 1. Check whether the burst follows a data sync or app restart (expected) or repeats continuously (loop).
 2. If it loops, collect the device logs and report to the app team; restarting the step-count service usually stops it.

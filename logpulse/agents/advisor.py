@@ -9,7 +9,7 @@ import json
 import re
 
 import pandas as pd
-
+ 
 from logpulse.agents import tools
 from logpulse.agents.runbooks import MIN_BM25, search_runbooks
 from logpulse.agents.validator import FactIndex

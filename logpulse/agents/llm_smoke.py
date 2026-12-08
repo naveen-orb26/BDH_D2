@@ -15,7 +15,7 @@ def risk_now(dataset: str) -> dict:
     r = T.risk_at(dataset)
     return {"dataset": dataset, "level": r["level"], "risk": round(float(r["risk"]), 3), "kind": r["risk_kind"]}
 
-
+ 
 def main() -> int:
     name = model_name()
     print(f"LLM_MODEL = {name!r}; GOOGLE_API_KEY set: {bool(os.environ.get('GOOGLE_API_KEY'))}")

@@ -9,7 +9,7 @@ from logpulse.agents.state import AgentState, event
 from logpulse.common.config import artifacts, processed
 from logpulse.common.schema import Finding, Findings
 
-
+ 
 def gate(state: AgentState) -> dict:
     ds = state["dataset"]
     tr = []
