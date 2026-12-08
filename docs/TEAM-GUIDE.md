@@ -109,7 +109,7 @@ Rerun diff = 0 on all 6 datasets (same input → same output).
 
 ## What is live vs simulated (say this before the panel asks)
 - **Labelled (real):** HDFS and BGL. **Unlabelled:** Windows, HealthApp, OpenSSH, Proxifier. Their results are marked UNSUPERVISED / SYNTHETIC everywhere.
-- **LLM:** Gemini (`gemini-3.5-flash`) is connected. The Advisor gives the LLM at most 45 s in total (`ADVISOR_LLM_BUDGET_S`). On any error, timeout or quota limit (the free key hit its quota today), every agent falls back to its rules path, so the demo never breaks.
+- **LLM:** Gemini (`gemini-3.5-flash-lite`) is connected. The Advisor gives the LLM at most 45 s in total (`ADVISOR_LLM_BUDGET_S`). On any error, timeout or quota limit (the free key hit its quota today), every agent falls back to its rules path, so the demo never breaks.
 - IPs and hostnames are masked before text goes to Gemini. The key is only in `.env`.
 
 ## How to run

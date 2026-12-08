@@ -469,14 +469,13 @@
     <table>
       <tr><td class="task">Real labels</td><td>HDFS and BGL. Their metrics are real precision / recall / F1 / MCC on the test period.</td></tr>
       <tr><td class="task">No labels</td><td>Windows, HealthApp, OpenSSH, Proxifier. Their results are always marked <b>UNSUPERVISED</b> or <b>SYNTHETIC</b> (injected test anomalies).</td></tr>
-      <tr><td class="task">The AI model</td><td>Gemini (<code>gemini-3.5-flash</code>) is connected and its tool calling works. If it errors, is slow (&gt; 45 s) or hits its quota, every agent falls back to its rules path, so the demo never breaks.</td></tr>
+      <tr><td class="task">The AI model</td><td>Gemini (<code>gemini-3.5-flash-lite</code>) is connected and its tool calling works. If it errors, is slow (&gt; 45 s) or hits its quota, every agent falls back to its rules path, so the demo never breaks.</td></tr>
       <tr><td class="task">Privacy</td><td>IPs and hostnames are masked before any text goes to Gemini. The key lives only in <span class="path">.env</span>, which is never committed.</td></tr>
       <tr><td class="task">Hosting</td><td>None. The dashboard runs locally on 127.0.0.1.</td></tr>
     </table>
   </div>
   <div class="note"><b>Demo tip:</b> the free Gemini key allows 20 requests per day per model, and one Advisor question
-    uses 2–5. Ask at most a few live questions, or switch <code>LLM_MODEL</code> in <span class="path">.env</span> to
-    <code>google_genai:gemini-3.5-flash-lite</code> (its own 20) and restart the dashboard.</div>
+    uses 2–5. Ask at most a few live questions, and rehearse with <code>--no-llm</code>. To switch model, change only <code>LLM_MODEL</code> in <span class="path">.env</span> (the same key works for every Gemini model) and restart the dashboard.</div>
 </section>
 
 <!-- ================= RUN ================= -->

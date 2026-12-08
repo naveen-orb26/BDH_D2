@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LogPulse – Architecture (current)</title>
+<style>
+  :root{
+    --ink:#1d2433; --ink-2:#4a5468; --ink-3:#6b7489; --line:#e3e7ee; --bg:#f6f7fa; --card:#fff;
+    --accent:#1f5fbf; --ai:#7a4cc2; --ai-soft:#f1ebfb; --code:#0f8a6a; --code-soft:#e6f5f0;
+    --human:#b4581a; --human-soft:#fbefe5; --store:#5b6478; --store-soft:#eef0f4;
+    --mono: ui-monospace,"Cascadia Code",Consolas,Menlo,monospace;
+    --sans: "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.6 var(--sans)}
+  .wrap{max-width:1240px;margin:0 auto;padding:0 28px}
+  code,.path{font-family:var(--mono);font-size:.86em}
+  .path{background:#eef1f6;border:1px solid #dde2ea;border-radius:5px;padding:1px 6px;white-space:nowrap}
+  header{background:#14213d;color:#fff;padding:36px 0 30px}
+  header .k{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:#9fb3d9;font-weight:600}
+  header h1{margin:6px 0 8px;font-size:32px}
+  header p{margin:0;color:#d6deee;max-width:860px}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-size:13.5px;color:#d6deee}
+  .legend span{display:inline-flex;align-items:center;gap:7px}
+  .sw{width:14px;height:14px;border-radius:4px;display:inline-block;border:2px solid}
+  section{padding:30px 0 6px}
+  h2{font-size:23px;margin:0 0 6px}
+  .sub{color:var(--ink-2);margin:0 0 16px;max-width:900px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+  .diagram{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;overflow-x:auto}
+  .diagram svg{display:block;width:100%;min-width:1000px;height:auto}
+  table{width:100%;border-collapse:collapse;font-size:14.2px}
+  th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+  th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);background:#fafbfd}
+  .tag{display:inline-block;font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 8px;white-space:nowrap}
+  .ai{background:var(--ai-soft);color:var(--ai)} .cd{background:var(--code-soft);color:var(--code)}
+  .hu{background:var(--human-soft);color:var(--human)}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+  .concept h3{margin:0 0 6px;font-size:17px}
+  .concept p{margin:6px 0;color:var(--ink-2);font-size:14.5px}
+  .ex{background:#f3f6fb;border-radius:8px;padding:8px 12px;font-size:13.8px;margin-top:8px}
+  .ids td:first-child{font-family:var(--mono);font-weight:700;white-space:nowrap}
+  footer{color:var(--ink-3);font-size:13px;padding:30px 0 46px;border-top:1px solid var(--line);margin-top:34px}
+  @media (max-width:900px){.grid3,.grid2{grid-template-columns:1fr}}
+  @media print{body{background:#fff} header{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="k">LogPulse · internal · architecture as built (8 Dec, after Milestone 3b)</div>
+  <h1>How LogPulse fits together</h1>
+  <p>Six real system logs go through a deterministic Python pipeline; seven agents read the results through one tool
+    layer, use Gemini to choose and write, and every answer passes a code gate. Humans approve actions; nothing executes.</p>
+  <div class="legend">
+    <span><i class="sw" style="background:#f1ebfb;border-color:#7a4cc2"></i>uses Gemini (AI decides / writes)</span>
+    <span><i class="sw" style="background:#e6f5f0;border-color:#0f8a6a"></i>pure code (computes / checks)</span>
+    <span><i class="sw" style="background:#fbefe5;border-color:#b4581a"></i>human</span>
+    <span><i class="sw" style="background:#eef0f4;border-color:#5b6478"></i>storage</span>
+  </div>
+</div></header>
+
+<main class="wrap">
+<section>
+  <h2>The whole system on one page</h2>
+  <p class="sub">Read it top to bottom: people and clients → agents → the one tool layer → the compute pipeline → files on disk.</p>
+  <div class="diagram">
+<svg viewBox="0 0 1200 1120" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, system-ui, Arial, sans-serif">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4a5468"/></marker>
+    <marker id="arA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#7a4cc2"/></marker>
+    <marker id="arH" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b4581a"/></marker>
+    <style>
+      .lbl{font-size:12.5px;fill:#1d2433;font-weight:600}
+      .sm{font-size:11px;fill:#4a5468}
+      .lay{font-size:12px;font-weight:700;letter-spacing:.08em;fill:#6b7489}
+      .ai{fill:#f1ebfb;stroke:#7a4cc2;stroke-width:1.6}
+      .cd{fill:#e6f5f0;stroke:#0f8a6a;stroke-width:1.6}
+      .hu{fill:#fbefe5;stroke:#b4581a;stroke-width:1.6}
+      .st{fill:#eef0f4;stroke:#5b6478;stroke-width:1.6}
+      .ui{fill:#e8f0fc;stroke:#1f5fbf;stroke-width:1.6}
+      .zone{fill:#fafbfd;stroke:#d5dbe5;stroke-width:1.2;stroke-dasharray:5 4}
+      .ln{stroke:#4a5468;stroke-width:1.5;fill:none}
+      .lnA{stroke:#7a4cc2;stroke-width:1.5;fill:none;stroke-dasharray:5 4}
+      .lnH{stroke:#b4581a;stroke-width:1.6;fill:none}
+    </style>
+  </defs>
+
+  <!-- ===== Layer 1: people & clients ===== -->
+  <text x="20" y="22" class="lay">1 · PEOPLE &amp; CLIENTS</text>
+  <rect x="20" y="32" width="250" height="62" rx="10" class="hu"/>
+  <text x="145" y="58" text-anchor="middle" class="lbl">Operator / team</text>
+  <text x="145" y="77" text-anchor="middle" class="sm">asks questions · approves or rejects</text>
+
+  <rect x="320" y="32" width="520" height="62" rx="10" class="ui"/>
+  <text x="580" y="56" text-anchor="middle" class="lbl">Streamlit dashboard · 127.0.0.1:8501 (local only)</text>
+  <text x="580" y="76" text-anchor="middle" class="sm">Profile · Timeline · Anomalies · Findings · Incidents · Causal graph · Risk · Advisor · Evaluation · Trace · Glossary</text>
+
+  <rect x="890" y="32" width="290" height="62" rx="10" class="ui"/>
+  <text x="1035" y="56" text-anchor="middle" class="lbl">External MCP client</text>
+  <text x="1035" y="76" text-anchor="middle" class="sm">Claude Desktop · MCP Inspector · any AI assistant</text>
+
+  <path d="M270,63 L318,63" class="lnH" marker-end="url(#arH)"/>
+
+  <!-- ===== Layer 2: agents ===== -->
+  <text x="20" y="128" class="lay">2 · AGENTS (LangGraph) · “agents decide”</text>
+  <rect x="22" y="138" width="838" height="372" rx="12" class="zone"/>
+
+  <text x="38" y="162" class="lbl" fill="#1d2433">Analysis graph</text>
+  <text x="140" y="162" class="sm">python -m logpulse.cli analyse --dataset &lt;name&gt;  →  findings.json</text>
+
+  <!-- 7 nodes: x = 36 + i*117, w=105 -->
+  <rect x="36"  y="178" width="105" height="62" rx="9" class="ai"/>
+  <text x="88"  y="204" text-anchor="middle" class="lbl">Orchestrator</text>
+  <text x="88"  y="222" text-anchor="middle" class="sm">plans the steps</text>
+
+  <rect x="153" y="178" width="105" height="62" rx="9" class="ai"/>
+  <text x="205" y="204" text-anchor="middle" class="lbl">Parser</text>
+  <text x="205" y="222" text-anchor="middle" class="sm">parse ok? names</text>
+
+  <rect x="270" y="178" width="105" height="62" rx="9" class="ai"/>
+  <text x="322" y="204" text-anchor="middle" class="lbl">Log Analysis</text>
+  <text x="322" y="222" text-anchor="middle" class="sm">top anomalies</text>
+
+  <rect x="387" y="178" width="105" height="62" rx="9" class="ai"/>
+  <text x="439" y="204" text-anchor="middle" class="lbl">Correlation</text>
+  <text x="439" y="222" text-anchor="middle" class="sm">event chains</text>
+
+  <rect x="504" y="178" width="105" height="62" rx="9" class="ai"/>
+  <text x="556" y="204" text-anchor="middle" class="lbl">Prediction</text>
+  <text x="556" y="222" text-anchor="middle" class="sm">risk + lead time</text>
+
+  <rect x="621" y="178" width="105" height="62" rx="9" class="cd"/>
+  <text x="673" y="200" text-anchor="middle" class="lbl">Critic +</text>
+  <text x="673" y="216" text-anchor="middle" class="lbl">Skeptic</text>
+  <text x="673" y="232" text-anchor="middle" class="sm">checks · refutes</text>
+
+  <rect x="738" y="178" width="105" height="62" rx="9" class="cd"/>
+  <text x="790" y="204" text-anchor="middle" class="lbl">Code gate</text>
+  <text x="790" y="222" text-anchor="middle" class="sm">pass or rules</text>
+
+  <path d="M141,209 L151,209" class="ln" marker-end="url(#ar)"/>
+  <path d="M258,209 L268,209" class="ln" marker-end="url(#ar)"/>
+  <path d="M375,209 L385,209" class="ln" marker-end="url(#ar)"/>
+  <path d="M492,209 L502,209" class="ln" marker-end="url(#ar)"/>
+  <path d="M609,209 L619,209" class="ln" marker-end="url(#ar)"/>
+  <path d="M726,209 L736,209" class="ln" marker-end="url(#ar)"/>
+  <!-- revise loop -->
+  <path d="M673,240 C673,282 439,282 439,242" class="ln" stroke-dasharray="4 3" marker-end="url(#ar)"/>
+  <text x="556" y="290" text-anchor="middle" class="sm">revise: each flagged section goes back to its owner (≤ 2 rounds)</text>
+  <!-- findings -->
+  <rect x="738" y="262" width="105" height="34" rx="8" class="st"/>
+  <text x="790" y="284" text-anchor="middle" class="sm" font-weight="600">findings.json</text>
+  <path d="M790,240 L790,260" class="ln" marker-end="url(#ar)"/>
+
+  <!-- Advisor graph -->
+  <text x="38" y="338" class="lbl">Advisor graph</text>
+  <text x="130" y="338" class="sm">Advisor tab chat → paused until a human decides (SQLite checkpoint)</text>
+
+  <rect x="36" y="352" width="250" height="78" rx="9" class="ai"/>
+  <text x="161" y="378" text-anchor="middle" class="lbl">1 · Advise (Advisor agent)</text>
+  <text x="161" y="396" text-anchor="middle" class="sm">Why? · What to do? · Most at risk?</text>
+  <text x="161" y="413" text-anchor="middle" class="sm">runbook search + code-computed confidence</text>
+
+  <rect x="316" y="352" width="250" height="78" rx="9" class="hu"/>
+  <text x="441" y="378" text-anchor="middle" class="lbl">2 · Approve (interrupt)</text>
+  <text x="441" y="396" text-anchor="middle" class="sm">graph PAUSES · approve / reject /</text>
+  <text x="441" y="413" text-anchor="middle" class="sm">decide later per action</text>
+
+  <rect x="596" y="352" width="247" height="78" rx="9" class="cd"/>
+  <text x="719" y="378" text-anchor="middle" class="lbl">3 · Record</text>
+  <text x="719" y="396" text-anchor="middle" class="sm">runs/approvals.jsonl</text>
+  <text x="719" y="413" text-anchor="middle" class="sm">“approved, not executed”</text>
+
+  <path d="M286,391 L314,391" class="ln" marker-end="url(#ar)"/>
+  <path d="M566,391 L594,391" class="ln" marker-end="url(#ar)"/>
+  <text x="440" y="452" text-anchor="middle" class="sm">The Advisor reads what the analysis graph produced (incidents, chains, risk, evidence) through the tools.</text>
+  <text x="440" y="469" text-anchor="middle" class="sm">Its answer passes the same validator; if Gemini fails or is slow (&gt; 45 s), the rules answer is shown.</text>
+
+  <!-- dashboard -> advisor ; operator -> approve -->
+  <!-- operator: question into Advise (left edge), decision into Approve (bottom) -->
+  <path d="M60,94 L60,112 L12,112 L12,380 L34,380" class="lnH" marker-end="url(#arH)"/>
+  <text x="16" y="372" class="sm" fill="#b4581a" transform="rotate(-90 16 372)">question (Advisor tab chat)</text>
+  <path d="M100,94 L100,104 L6,104 L6,500 L441,500 L441,432" class="lnH" marker-end="url(#arH)"/>
+  <text x="300" y="494" text-anchor="middle" class="sm" fill="#b4581a">human decision: approve / reject</text>
+
+  <!-- ===== Gemini + MCP (right column) ===== -->
+  <rect x="890" y="160" width="290" height="132" rx="12" class="ai"/>
+  <text x="1035" y="186" text-anchor="middle" class="lbl">Gemini 3.5 Flash-Lite</text>
+  <text x="1035" y="205" text-anchor="middle" class="sm">created only in agents/llm.py · key in .env</text>
+  <text x="1035" y="222" text-anchor="middle" class="sm">IPs + hostnames masked before sending</text>
+  <text x="1035" y="239" text-anchor="middle" class="sm">30 s timeout · quota / error → rules path</text>
+  <text x="1035" y="256" text-anchor="middle" class="sm">never produces a number that reaches</text>
+  <text x="1035" y="272" text-anchor="middle" class="sm">the user unchecked</text>
+  <path d="M860,226 L888,226" class="lnA" marker-end="url(#arA)" marker-start="url(#arA)"/>
+
+  <rect x="890" y="352" width="290" height="96" rx="12" class="cd"/>
+  <text x="1035" y="378" text-anchor="middle" class="lbl">MCP server · logpulse/mcp/server.py</text>
+  <text x="1035" y="398" text-anchor="middle" class="sm">profile · detect · get_evidence · explain</text>
+  <text x="1035" y="414" text-anchor="middle" class="sm">causal_graph · predict · search_runbooks</text>
+  <text x="1035" y="432" text-anchor="middle" class="sm">each takes dataset · stdio · read-only</text>
+  <path d="M1035,94 L1035,158" class="ln"/>
+  <path d="M1170,94 L1170,350" class="ln" marker-end="url(#ar)"/>
+  <text x="1164" y="320" text-anchor="end" class="sm">MCP calls</text>
+
+  <!-- ===== Layer 3: tools ===== -->
+  <text x="20" y="544" class="lay">3 · ONE TOOL LAYER · “tools compute”</text>
+  <rect x="20" y="554" width="1160" height="60" rx="12" class="cd"/>
+  <text x="600" y="580" text-anchor="middle" class="lbl">logpulse/agents/tools.py — the only door to the data (read-only)</text>
+  <text x="600" y="598" text-anchor="middle" class="sm">get_anomalies · get_evidence · explain_shap · counterfactual · list_incidents · incident_chain · root_causes · causal_edges · refute_edge · risk_at · prediction_summary · runbook search</text>
+  <path d="M440,510 L440,552" class="ln" marker-end="url(#ar)"/>
+  <path d="M1035,448 L1035,552" class="ln" marker-end="url(#ar)"/>
+  <path d="M580,94 L580,104 L875,104 L875,540 L760,540 L760,552" class="ln" marker-end="url(#ar)"/>
+  <text x="868" y="530" text-anchor="end" class="sm">dashboard reads</text>
+
+  <!-- ===== Layer 4: pipeline ===== -->
+  <text x="20" y="650" class="lay">4 · COMPUTE PIPELINE (python -m logpulse.cli) · deterministic, rerun diff = 0</text>
+  <rect x="20" y="660" width="1160" height="232" rx="12" class="zone"/>
+
+  <text x="36" y="686" class="lbl">Day 1 · detect</text>
+  <!-- day1 boxes: 6 x w=172, gap 14, x0=36 -->
+  <rect x="36"  y="696" width="172" height="62" rx="9" class="cd"/>
+  <text x="122" y="722" text-anchor="middle" class="lbl">Adapter</text>
+  <text x="122" y="740" text-anchor="middle" class="sm">split header / message</text>
+  <rect x="222" y="696" width="172" height="62" rx="9" class="cd"/>
+  <text x="308" y="722" text-anchor="middle" class="lbl">Drain3 templates</text>
+  <text x="308" y="740" text-anchor="middle" class="sm">learn → freeze → match</text>
+  <rect x="408" y="696" width="172" height="62" rx="9" class="cd"/>
+  <text x="494" y="722" text-anchor="middle" class="lbl">Units + counts</text>
+  <text x="494" y="740" text-anchor="middle" class="sm">sessions / time windows</text>
+  <rect x="594" y="696" width="172" height="62" rx="9" class="cd"/>
+  <text x="680" y="722" text-anchor="middle" class="lbl">Detectors</text>
+  <text x="680" y="740" text-anchor="middle" class="sm">D1 D2 D3 D5 + LightGBM</text>
+  <rect x="780" y="696" width="172" height="62" rx="9" class="cd"/>
+  <text x="866" y="722" text-anchor="middle" class="lbl">Vote → severity</text>
+  <text x="866" y="740" text-anchor="middle" class="sm">High / Medium / Low</text>
+  <rect x="966" y="696" width="198" height="62" rx="9" class="cd"/>
+  <text x="1065" y="722" text-anchor="middle" class="lbl">Evidence + explain</text>
+  <text x="1065" y="740" text-anchor="middle" class="sm">lines · SHAP · counterfactual</text>
+  <path d="M208,727 L220,727" class="ln" marker-end="url(#ar)"/>
+  <path d="M394,727 L406,727" class="ln" marker-end="url(#ar)"/>
+  <path d="M580,727 L592,727" class="ln" marker-end="url(#ar)"/>
+  <path d="M766,727 L778,727" class="ln" marker-end="url(#ar)"/>
+  <path d="M952,727 L964,727" class="ln" marker-end="url(#ar)"/>
+
+  <text x="36" y="790" class="lbl">Day 2 · correlate</text>
+  <rect x="36"  y="800" width="172" height="74" rx="9" class="cd"/>
+  <text x="122" y="826" text-anchor="middle" class="lbl">Time grid</text>
+  <text x="122" y="844" text-anchor="middle" class="sm">counts per event type</text>
+  <text x="122" y="860" text-anchor="middle" class="sm">per time step</text>
+  <rect x="222" y="800" width="172" height="74" rx="9" class="cd"/>
+  <text x="308" y="826" text-anchor="middle" class="lbl">Incidents</text>
+  <text x="308" y="844" text-anchor="middle" class="sm">group nearby flags</text>
+  <text x="308" y="860" text-anchor="middle" class="sm">(HDFS: failure modes)</text>
+  <rect x="408" y="800" width="172" height="74" rx="9" class="cd"/>
+  <text x="494" y="826" text-anchor="middle" class="lbl">Stable links</text>
+  <text x="494" y="844" text-anchor="middle" class="sm">Granger + FDR + 50 boots</text>
+  <text x="494" y="860" text-anchor="middle" class="sm">PCMCI · Hawkes</text>
+  <rect x="594" y="800" width="172" height="74" rx="9" class="cd"/>
+  <text x="680" y="826" text-anchor="middle" class="lbl">Origin candidates</text>
+  <text x="680" y="844" text-anchor="middle" class="sm">personalized PageRank</text>
+  <text x="680" y="860" text-anchor="middle" class="sm">+ incident links</text>
+  <rect x="780" y="800" width="172" height="74" rx="9" class="cd"/>
+  <text x="866" y="826" text-anchor="middle" class="lbl">Prediction</text>
+  <text x="866" y="844" text-anchor="middle" class="sm">hazard · precursors+CUSUM</text>
+  <text x="866" y="860" text-anchor="middle" class="sm">HDFS block prefix</text>
+  <rect x="966" y="800" width="198" height="74" rx="9" class="cd"/>
+  <text x="1065" y="826" text-anchor="middle" class="lbl">Knowledge graph</text>
+  <text x="1065" y="844" text-anchor="middle" class="sm">nodes · edges · EV- evidence</text>
+  <text x="1065" y="860" text-anchor="middle" class="sm">+ run manifest (hashes)</text>
+  <path d="M208,837 L220,837" class="ln" marker-end="url(#ar)"/>
+  <path d="M394,837 L406,837" class="ln" marker-end="url(#ar)"/>
+  <path d="M580,837 L592,837" class="ln" marker-end="url(#ar)"/>
+  <path d="M766,837 L778,837" class="ln" marker-end="url(#ar)"/>
+  <path d="M952,837 L964,837" class="ln" marker-end="url(#ar)"/>
+  <!-- day1 feeds day2 -->
+  <path d="M1065,758 L1065,772 L308,772 L308,798" class="ln" stroke-dasharray="4 3" marker-end="url(#ar)"/>
+  <text x="680" y="767" text-anchor="middle" class="sm">Day 1 anomalies feed Day 2 incidents</text>
+
+  <!-- ===== Layer 5: storage ===== -->
+  <text x="1180" y="928" text-anchor="end" class="lay">5 · FILES ON DISK · single writer = the pipeline</text>
+  <!-- 5 boxes w=220, gap 15, x0=20 -->
+  <rect x="20"  y="938" width="220" height="86" rx="10" class="st"/>
+  <text x="130" y="962" text-anchor="middle" class="lbl">data/raw/&lt;dataset&gt;/</text>
+  <text x="130" y="980" text-anchor="middle" class="sm">original LogHub logs</text>
+  <text x="130" y="996" text-anchor="middle" class="sm">HDFS · BGL · Windows · HealthApp</text>
+  <text x="130" y="1012" text-anchor="middle" class="sm">OpenSSH · Proxifier</text>
+
+  <rect x="255" y="938" width="220" height="86" rx="10" class="st"/>
+  <text x="365" y="962" text-anchor="middle" class="lbl">data/processed/&lt;dataset&gt;/</text>
+  <text x="365" y="980" text-anchor="middle" class="sm">Parquet: events, anomalies,</text>
+  <text x="365" y="996" text-anchor="middle" class="sm">evidence, incidents, links, risk,</text>
+  <text x="365" y="1012" text-anchor="middle" class="sm">graph · findings.json</text>
+
+  <rect x="490" y="938" width="220" height="86" rx="10" class="st"/>
+  <text x="600" y="962" text-anchor="middle" class="lbl">artifacts/&lt;dataset&gt;/</text>
+  <text x="600" y="980" text-anchor="middle" class="sm">system bundle: Drain3 state,</text>
+  <text x="600" y="996" text-anchor="middle" class="sm">thresholds, models, facts.json,</text>
+  <text x="600" y="1012" text-anchor="middle" class="sm">causal / prediction JSON</text>
+
+  <rect x="725" y="938" width="220" height="86" rx="10" class="st"/>
+  <text x="835" y="962" text-anchor="middle" class="lbl">knowledge/runbooks/</text>
+  <text x="835" y="980" text-anchor="middle" class="sm">6 how-to files from patterns</text>
+  <text x="835" y="996" text-anchor="middle" class="sm">we actually found</text>
+
+  <rect x="960" y="938" width="220" height="86" rx="10" class="st"/>
+  <text x="1070" y="962" text-anchor="middle" class="lbl">runs/</text>
+  <text x="1070" y="980" text-anchor="middle" class="sm">agent traces (JSONL)</text>
+  <text x="1070" y="996" text-anchor="middle" class="sm">approvals.jsonl</text>
+  <text x="1070" y="1012" text-anchor="middle" class="sm">advisor_checkpoints.sqlite</text>
+
+  <path d="M130,938 L130,894" class="ln" marker-end="url(#ar)"/>
+  <text x="138" y="918" class="sm">read (streamed)</text>
+  <path d="M480,894 L420,936" class="ln" marker-end="url(#ar)"/>
+  <path d="M720,894 L640,936" class="ln" marker-end="url(#ar)"/>
+  <text x="560" y="918" text-anchor="middle" class="sm">pipeline writes</text>
+
+  <text x="600" y="1060" text-anchor="middle" class="sm">Tools (layer 3) read processed/, artifacts/ and knowledge/ · the Advisor graph writes only runs/ · the dashboard and MCP never write data.</text>
+  <text x="600" y="1082" text-anchor="middle" class="sm">One bundle per dataset; datasets are never pooled. Labelled: HDFS, BGL. Unlabelled (results marked UNSUPERVISED / SYNTHETIC): Windows, HealthApp, OpenSSH, Proxifier.</text>
+</svg>
+  </div>
+</section>
+
+<section>
+  <h2>The agents – 7 agents + 1 code gate</h2>
+  <p class="sub">“Agent” = a step that decides something. Six of them ask Gemini; the checkers are deliberately pure
+    code, so the AI can never approve its own work.</p>
+  <div class="card">
+  <table>
+    <tr><th>#</th><th>Agent</th><th>What it does</th><th>Gemini used for</th><th>Without Gemini</th><th>File</th></tr>
+    <tr><td>1</td><td><b>Orchestrator</b></td><td>Plans the run; checks the step order is valid.</td><td><span class="tag ai">Gemini</span> proposes the step plan</td><td>default plan</td><td><span class="path">agents/orchestrator.py</span></td></tr>
+    <tr><td>2</td><td><b>Parser</b></td><td>Checks parsing is ≥ 99%; names the event types.</td><td><span class="tag ai">Gemini</span> proposes a regex, short names for templates</td><td>rules naming</td><td><span class="path">agents/parser_agent.py</span></td></tr>
+    <tr><td>3</td><td><b>Log Analysis</b></td><td>Writes the top anomalies and early signals.</td><td><span class="tag ai">Gemini</span> writes the text from facts</td><td>rules text</td><td><span class="path">agents/log_analysis.py</span></td></tr>
+    <tr><td>4</td><td><b>Correlation</b></td><td>Picks incidents worth linking; writes event chains.</td><td><span class="tag ai">Gemini</span> picks incidents, writes chains</td><td>linked-first, then largest</td><td><span class="path">agents/correlation.py</span></td></tr>
+    <tr><td>5</td><td><b>Prediction</b></td><td>Chooses the warning horizon; writes risk findings.</td><td><span class="tag ai">Gemini</span> picks horizon, writes text</td><td>validation choice</td><td><span class="path">agents/prediction_agent.py</span></td></tr>
+    <tr><td>6</td><td><b>Critic + Skeptic</b></td><td>Checks every draft; tries to refute every claimed link.</td><td><span class="tag cd">no AI</span></td><td>–</td><td><span class="path">agents/critic.py</span></td></tr>
+    <tr><td>7</td><td><b>Advisor</b></td><td>Answers “why / what to do / most at risk”, proposes runbook actions.</td><td><span class="tag ai">Gemini</span> ReAct: picks tools step by step, writes the answer</td><td>rules answer</td><td><span class="path">agents/advisor.py</span></td></tr>
+    <tr><td>+</td><td><b>Code gate</b></td><td>Final check; writes findings.json or falls back to rules.</td><td><span class="tag cd">no AI</span></td><td>–</td><td><span class="path">agents/gate.py</span></td></tr>
+    <tr><td>+</td><td><b>Approval step</b></td><td>Pauses the Advisor graph until a human decides.</td><td><span class="tag hu">human</span></td><td>–</td><td><span class="path">agents/approval.py</span></td></tr>
+  </table>
+  </div>
+</section>
+
+<section>
+  <h2>Three words the panel will ask about</h2>
+  <div class="grid3">
+    <div class="card concept">
+      <h3>Gate (code gate)</h3>
+      <p>A checkpoint at the end, written in plain Python. Before anything is shown, it checks: is every number in the
+        text really in the computed facts? Does every ID exist? Was any link refuted by the Skeptic? Any claim of
+        “causes / proves”?</p>
+      <p>If anything fails, the AI text is thrown away and the safe rules-based version is shown instead.</p>
+      <div class="ex">Like a fact-checker at a newspaper: the reporter (AI) writes, the fact-checker (code) can veto.
+        Files: <span class="path">validator.py</span>, <span class="path">gate.py</span>.</div>
+    </div>
+    <div class="card concept">
+      <h3>Runbook</h3>
+      <p>A short how-to document for one known problem: symptoms, likely origin, actions, how to verify it's fixed,
+        and when to be careful. Operations teams use runbooks so anyone on call can respond the same way.</p>
+      <p>We wrote 6, only for patterns we really found in the logs. Each lists its <b>trigger event types</b>, so code can
+        check that a runbook actually fits an incident.</p>
+      <div class="ex">e.g. <span class="path">openssh-brute-force.md</span>: block offending IPs, disable password login,
+        check for successful logins. Folder: <span class="path">knowledge/runbooks/</span>.</div>
+    </div>
+    <div class="card concept">
+      <h3>IDs</h3>
+      <p>Short stable labels so every claim can be traced back to its source. They are hashes of where the thing came
+        from, so a rerun gives the same IDs (that's how rerun diff = 0 is possible).</p>
+      <p>Clicking an EV- ID in the dashboard opens the raw log lines or the table row behind it.</p>
+      <div class="ex">Rule: an answer without a valid ID is rejected by the gate.</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>What each ID means</h2>
+  <div class="card">
+  <table class="ids">
+    <tr><th>Looks like</th><th>Name</th><th>Points to</th><th>Made in</th></tr>
+    <tr><td>E5, N85</td><td>Event type (template)</td><td>One kind of log message with changing parts removed, e.g. E5 = “pam_unix authentication failure …”. E = learnt on train, N = new after the freeze.</td><td>Drain3 parser</td></tr>
+    <tr><td>A-4dd3a9c7da25</td><td>Anomaly ID</td><td>One flagged time window (or HDFS block) with its detectors and score.</td><td><span class="path">detect/run.py</span></td></tr>
+    <tr><td>EV-a1188d4214</td><td>Evidence ID</td><td>A piece of proof: raw log lines (file + line numbers), a stats comparison, SHAP, a counterfactual, an incident, a link, a risk value…</td><td><span class="path">detect/run.py</span>, <span class="path">xai/graph.py</span></td></tr>
+    <tr><td>I-c353b5c8da</td><td>Incident ID</td><td>A group of related anomalies treated as one problem.</td><td><span class="path">xai/incidents.py</span></td></tr>
+    <tr><td>RB-ssh-brute-force</td><td>Runbook ID</td><td>One runbook file in <span class="path">knowledge/runbooks/</span>.</td><td>written by us</td></tr>
+    <tr><td>W20180105T141000</td><td>Unit ID</td><td>A time window (here: 5 Jan 2018, 14:10). HDFS units are block IDs.</td><td><span class="path">detect/features.py</span></td></tr>
+  </table>
+  </div>
+</section>
+
+<section>
+  <h2>Where Gemini is called, exactly</h2>
+  <div class="grid2">
+    <div class="card concept">
+      <h3>One place creates it</h3>
+      <p><span class="path">logpulse/agents/llm.py</span> → <code>get_llm()</code> reads <code>LLM_MODEL</code> and
+        <code>GOOGLE_API_KEY</code> from <span class="path">.env</span>. No key → <code>None</code> → every agent runs
+        its rules path. <code>call_json()</code> masks IPs and hostnames, sets a 30 s timeout and returns
+        <code>None</code> on any error.</p>
+      <p>Current model: <code>google_genai:gemini-3.5-flash-lite</code>. To switch, change only
+        <code>LLM_MODEL</code> in <span class="path">.env</span> and restart the dashboard – the same Google key works
+        for every Gemini model.</p>
+    </div>
+    <div class="card concept">
+      <h3>Check it works</h3>
+      <p><code>.venv\Scripts\python -m logpulse.agents.llm_smoke</code> – asks Gemini to call one of our tools and
+        prints OK or the exact error.</p>
+      <p>Free tier: 20 requests per day <i>per model</i>. One Advisor question uses 2–5; a full
+        <code>analyse</code> run uses several per dataset. Use <code>--no-llm</code> for rehearsals, and keep Gemini
+        for the live questions.</p>
+    </div>
+  </div>
+</section>
+
+<footer>LogPulse · architecture as built · companion pages: <span class="path">docs/team-guide.html</span> (who built what) ·
+  <span class="path">docs/PROJECT-CONTEXT.md</span> (decisions and measured results)</footer>
+</main>
+</body>
+</html>
