@@ -1,4 +1,4 @@
-"""Log Analysis agent (ReAct + tools when an LLM is present).
+"""Log Analysis agent (tools compute facts; LLM or rules draft findings).
 
 1. read the profile and the detector registry (configs only from the registry)
 2. pick the top-K anomalies (K <= 20), held-out test split first, and investigate each with at most 8 tool calls
@@ -8,8 +8,10 @@
 On "revise" from the Critic, findings with problems are replaced by their rules version.
 """
 import json
+import time
 
 import pandas as pd
+from pydantic import BaseModel, Field
 
 from logpulse.agents import llm, tools
 from logpulse.agents.state import AgentState, event
@@ -19,6 +21,17 @@ from logpulse.ingest.store import connect
 TOP_K = 10
 LOOKBACK_MIN = 60
 MAX_CALLS_PER_ANOMALY = 8
+
+
+class DraftFindingItem(BaseModel):
+    anomaly_id: str | None = None
+    text: str
+    evidence_ids: list[str] = Field(default_factory=list)
+
+
+class DraftFindingsOutput(BaseModel):
+    top_anomalies: list[DraftFindingItem] = Field(default_factory=list)
+    early_signals: list[DraftFindingItem] = Field(default_factory=list)
 
 
 def fmt(x) -> str:
@@ -199,46 +212,85 @@ def rules_drafts(facts: dict) -> dict:
                                "anomaly_id": s["anomaly_id"]} for s in facts["early_signals"]["signals"]]}
 
 
-def llm_drafts(model, facts: dict) -> dict | None:
+def llm_drafts(facts: dict) -> tuple[dict | None, llm.LLMCallResult]:
     system = ("You are a log analyst. Write one short finding per anomaly and per early signal, using ONLY numbers "
               "and IDs that appear in the facts JSON. Every finding must list its evidence_ids from the facts. "
               "Never say 'causes' or 'proves'. Return {\"top_anomalies\": [{\"anomaly_id\", \"text\", "
               "\"evidence_ids\"}], \"early_signals\": [same]}.")
-    ans = llm.call_json(model, system, json.dumps(facts))
-    if not ans or not isinstance(ans.get("top_anomalies"), list):
-        return None
-    return {k: [{"text": str(f.get("text", "")), "evidence_ids": list(f.get("evidence_ids", [])),
-                 "anomaly_id": f.get("anomaly_id")} for f in ans.get(k, [])] for k in ["top_anomalies", "early_signals"]}
+    res = llm.call_structured(DraftFindingsOutput, system, json.dumps(facts))
+    if res.parsed is None:
+        return None, res
+    drafts = {
+        "top_anomalies": [item.model_dump() for item in res.parsed.top_anomalies],
+        "early_signals": [item.model_dump() for item in res.parsed.early_signals],
+    }
+    return drafts, res
 
 
 def log_analysis(state: AgentState) -> dict:
+    t0 = time.perf_counter()
     ds = state["dataset"]
     tr = []
+    fallbacks = []
+    llm_calls = []
     try:
         if state.get("verdict") == "revise":            # Critic asked for changes: replace flagged findings
             rules = rules_drafts(state["facts"])
             drafts = {k: list(v) for k, v in state["drafts"].items()}
             for issue in state.get("critic_issues", []):
                 sec, i = issue["section"], issue["index"]
-                by_id = {d["anomaly_id"]: d for d in rules[sec]}
+                if sec not in drafts or i >= len(drafts[sec]):
+                    continue
+                by_id = {d["anomaly_id"]: d for d in rules.get(sec, [])}
                 old = drafts[sec][i]
                 drafts[sec][i] = by_id.get(old.get("anomaly_id")) or {"text": "", "evidence_ids": [], "drop": True}
             drafts = {k: [d for d in v if not d.get("drop")] for k, v in drafts.items()}
-            tr.append(event("log_analysis", "revise", replaced=len(state.get("critic_issues", []))))
-            return {"drafts": drafts, "verdict": "", "done": [d for d in state["done"] if d != "critic"],
-                    "trace": tr}
+            lat = round(time.perf_counter() - t0, 4)
+            latencies = dict(state.get("agent_latencies_s", {}))
+            latencies["log_analysis"] = round(latencies.get("log_analysis", 0.0) + lat, 4)
+            tr.append(event("log_analysis", "revise", replaced=len(state.get("critic_issues", [])), latency_s=lat))
+            return {"drafts": drafts, "drafted_by": "rules (critic fallback)", "verdict": "",
+                    "agent_latencies_s": latencies,
+                    "done": [d for d in state["done"] if d != "critic"], "trace": tr}
+
         facts = build_facts(ds, tr)
-        model = None if state.get("no_llm") else llm.get_llm()
-        drafts, by = None, "rules"
-        if model is not None:
-            drafts = llm_drafts(model, facts)
-            by = f"llm:{llm.model_name()}" if drafts else "rules (llm failed)"
+        drafts, by, model_used = None, "rules", state.get("model_used")
+        if not state.get("no_llm") and llm.candidate_models():
+            drafts, res = llm_drafts(facts)
+            fallbacks.extend(res.fallbacks_tried)
+            llm_calls.append({
+                "agent": "log_analysis",
+                "model_used": res.model_used,
+                "latency_s": res.latency_s,
+                "used_structured_output": res.used_structured_output,
+                "repaired": res.repaired,
+            })
+            if drafts is not None:
+                by = "llm"
+                model_used = res.model_used
+            else:
+                by = "rules (llm failed)"
         if drafts is None:
             drafts = rules_drafts(facts)
-        tr.append(event("log_analysis", "draft", by=by, n_top=len(drafts["top_anomalies"]),
-                        n_signals=len(drafts["early_signals"])))
+        lat = round(time.perf_counter() - t0, 4)
+        latencies = dict(state.get("agent_latencies_s", {}))
+        latencies["log_analysis"] = round(latencies.get("log_analysis", 0.0) + lat, 4)
+        tr.append(event("log_analysis", "draft", by=by, model_used=model_used, fallbacks_tried=fallbacks,
+                        n_top=len(drafts["top_anomalies"]), n_signals=len(drafts["early_signals"]), latency_s=lat))
         (artifacts(ds) / "facts.json").write_text(json.dumps(facts, indent=2))
-        return {"facts": facts, "drafts": drafts, "drafted_by": by, "done": state.get("done", []) + ["log_analysis"],
-                "trace": tr}
+        return {
+            "facts": facts,
+            "facts_sections": [facts],
+            "drafts": drafts,
+            "drafted_by": by,
+            "model_used": model_used,
+            "fallbacks_tried": fallbacks,
+            "llm_calls": llm_calls,
+            "agent_latencies_s": latencies,
+            "done": state.get("done", []) + ["log_analysis"],
+            "trace": tr,
+        }
     except Exception as e:                               # noqa: BLE001
-        return {"error": f"log_analysis: {e}", "trace": tr + [event("log_analysis", "error", detail=str(e))]}
+        lat = round(time.perf_counter() - t0, 4)
+        return {"error": f"log_analysis: {e}", "fallbacks_tried": fallbacks, "llm_calls": llm_calls,
+                "trace": tr + [event("log_analysis", "error", detail=str(e), latency_s=lat)]}

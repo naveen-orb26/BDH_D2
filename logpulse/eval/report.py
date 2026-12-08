@@ -60,9 +60,15 @@ def rows():
                 out.append((ds, "Early flag before burst / chance rate",
                             f"{es['early_flag_rate']:.3f} / {es['chance_rate']} (median lead {es['median_lead_minutes']} min)",
                             es["mode"]))
-            out.append((ds, "Agents (no LLM)", f"{len(fnd['top_anomalies'])} findings + {len(fnd['early_signals'])} "
-                                               f"signals; critic {fnd['critic']['verdict']}; gate passed "
-                                               f"{fnd['gate']['passed']}", f"generated_by={fnd['generated_by']}"))
+            rej = fnd.get("rejections", {})
+            c_rev = rej.get("total_critic_revisions", 0)
+            g_rej = rej.get("total_gate_rejections", 0)
+            m_used = fnd.get("model_used") or "none"
+            fb_n = len(fnd.get("fallbacks_tried", []))
+            out.append((ds, "Agents",
+                        f"{len(fnd['top_anomalies'])} findings + {len(fnd['early_signals'])} signals; "
+                        f"critic {fnd['critic']['verdict']} (rev {c_rev}); gate passed {fnd['gate']['passed']} (rej {g_rej})",
+                        f"generated_by={fnd['generated_by']}; model={m_used}; fallbacks_tried={fb_n}"))
     return out
 
 

@@ -13,9 +13,16 @@ class AgentState(TypedDict, total=False):
     replans: int
     error: Optional[str]
     parser_report: dict
-    facts: dict                # the ONLY source of numbers for agent text
+    facts: dict                # Day 1 facts JSON (whitelisted numbers & IDs)
+    facts_sections: list[dict] # Generalized list of facts sections (today's facts, later facts_day2)
     drafts: dict               # {"top_anomalies": [...], "early_signals": [...]}, each {"text","evidence_ids","anomaly_id"}
-    drafted_by: str            # "llm:<model>" or "rules"
+    drafted_by: str            # "llm" | "rules" | "rules (llm failed)" | "rules (gate fallback)"
+    model_used: Optional[str]
+    fallbacks_tried: Annotated[list[dict], operator.add]
+    agent_latencies_s: dict[str, float]
+    llm_calls: Annotated[list[dict], operator.add]
+    critic_revisions_by_agent: dict[str, int]
+    gate_rejections_by_agent: dict[str, int]
     critic_rounds: int
     verdict: str               # "approved" | "revise"
     critic_issues: list[dict]

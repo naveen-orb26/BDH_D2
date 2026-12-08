@@ -1,11 +1,40 @@
 """Hard rule 1: the LLM never produces a number.
-Every number in a finding must exist in the facts JSON (at the precision it is written), and every
-evidence / anomaly ID must exist. Used by the Critic and by the code gate."""
+
+Every number in a finding must exist in one of the registered facts sections (at the precision
+it is written), and every evidence / anomaly ID must exist. Used by the Critic and by the code gate.
+Supports a list of facts sections (today's facts, later Day 2 facts_day2) and section/agent registration.
+"""
+from __future__ import annotations
+
 import re
 
 NUM = re.compile(r"(?<![\w.])-?\d+(?:,\d{3})*(?:\.\d+)?(?![\w])")
 EV_ID = re.compile(r"\bEV-[0-9a-f]{10}\b")
 AN_ID = re.compile(r"\bA-[0-9a-f]{12}\b")
+
+# Extension point: section_name -> owning agent name
+SECTION_AGENTS: dict[str, str] = {
+    "top_anomalies": "log_analysis",
+    "early_signals": "log_analysis",
+}
+
+
+def register_section(section_name: str, agent_name: str) -> None:
+    """Register a draft/findings section and its owning agent (extension point for Day 2)."""
+    if not section_name or not agent_name:
+        raise ValueError("section_name and agent_name must be non-empty")
+    SECTION_AGENTS[section_name] = agent_name
+
+
+def section_agent(section_name: str) -> str:
+    return SECTION_AGENTS.get(section_name, section_name)
+
+
+def registered_sections(drafts: dict | None = None) -> list[str]:
+    """Return registered sections present in `drafts` (or all registered sections if drafts is None)."""
+    if drafts is None:
+        return list(SECTION_AGENTS.keys())
+    return [s for s in SECTION_AGENTS if s in drafts]
 
 
 def _walk(obj, out: list):
@@ -25,11 +54,17 @@ def _walk(obj, out: list):
 
 
 class FactIndex:
-    def __init__(self, facts: dict, evidence_ids: set[str], anomaly_ids: set[str]):
+    def __init__(self, facts_or_sections: dict | list[dict], evidence_ids: set[str], anomaly_ids: set[str]):
+        sections = [facts_or_sections] if isinstance(facts_or_sections, dict) else list(facts_or_sections or [])
         nums: list[float] = []
-        _walk(facts, nums)
+        for sec in sections:
+            _walk(sec, nums)
         self.by_precision = {d: {round(x, d) for x in nums} for d in range(5)}
         self.evidence_ids, self.anomaly_ids = evidence_ids, anomaly_ids
+
+    @classmethod
+    def from_sections(cls, sections: list[dict], evidence_ids: set[str], anomaly_ids: set[str]) -> "FactIndex":
+        return cls(sections, evidence_ids, anomaly_ids)
 
     def number_ok(self, token: str) -> bool:
         t = token.replace(",", "")
