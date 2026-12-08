@@ -99,7 +99,7 @@
 
   <rect x="320" y="32" width="520" height="62" rx="10" class="ui"/>
   <text x="580" y="56" text-anchor="middle" class="lbl">Streamlit dashboard · 127.0.0.1:8501 (local only)</text>
-  <text x="580" y="76" text-anchor="middle" class="sm">Profile · Timeline · Anomalies · Findings · Incidents · Causal graph · Risk · Advisor · Evaluation · Trace · Glossary</text>
+  <text x="580" y="76" text-anchor="middle" class="sm">Overview (health + end to end) · Profile · Timeline · Anomalies · Findings · Incidents · Causal · Risk · Advisor · MCP · Eval</text>
 
   <rect x="890" y="32" width="290" height="62" rx="10" class="ui"/>
   <text x="1035" y="56" text-anchor="middle" class="lbl">External MCP client</text>
@@ -393,6 +393,25 @@
 </section>
 
 <section>
+  <h2>Extended goals – where they sit in the architecture</h2>
+  <p class="sub">All of them reuse the same layers: they read the pipeline's outputs, compute with plain code and show the
+    result in the dashboard. None of them writes data, and none needs the LLM.</p>
+  <div class="card">
+  <table>
+    <tr><th>Extended goal</th><th>Layer</th><th>Built from</th><th>Code</th></tr>
+    <tr><td><b>Root cause with an evidence graph</b></td><td>Pipeline → dashboard</td><td>Knowledge graph (part of, precedes &amp; predicts, triggers, precursor of failure) + PageRank origin candidates; every edge has an EV- ID</td><td><span class="path">xai/graph.py</span> · <span class="path">xai/rootcause.py</span> · <span class="path">ui/day2.py</span></td></tr>
+    <tr><td><b>Time to failure</b></td><td>Pipeline → dashboard</td><td>Hazard model's P(within 15/30/60 min) → chance per time band; checked against what happened</td><td><span class="path">detect/predict.py</span> · <span class="path">ui/day2.py</span></td></tr>
+    <tr><td><b>How alarms work</b></td><td>Pipeline → dashboard</td><td>Risk per step vs thresholds fixed on validation (1% / 5% false alarms); replay of each test failure with lead time</td><td><span class="path">detect/predict.py</span> · <span class="path">ui/day2.py</span></td></tr>
+    <tr><td><b>Health score</b> per system and service</td><td>Dashboard (read-only DuckDB)</td><td>Problem lines vs the service's own normal, share inside anomalies, new event types → 0–100</td><td><span class="path">ui/health.py</span></td></tr>
+    <tr><td><b>End-to-end Overview</b></td><td>Dashboard</td><td>All six systems → five stages → service health → incident with evidence graph and Advisor actions</td><td><span class="path">ui/overview.py</span></td></tr>
+    <tr><td><b>Natural-language questions</b></td><td>Agents (Advisor)</td><td>Gemini ReAct over 4 read tools, rules fallback, code gate</td><td><span class="path">agents/advisor.py</span></td></tr>
+    <tr><td><b>MCP visibility</b></td><td>Clients → tool layer</td><td>7 read-only tools; live check and call log (<span class="path">runs/mcp_calls.jsonl</span>) in the MCP tab</td><td><span class="path">mcp/server.py</span> · <span class="path">ui/mcp_ui.py</span></td></tr>
+    <tr><td><b>Advisor evaluation</b></td><td>Eval</td><td>3 questions × 6 datasets scored by code: gate, evidence IDs, runbook or withhold</td><td><span class="path">eval/advisor_eval.py</span></td></tr>
+  </table>
+  </div>
+</section>
+
+<section>
   <h2>Where Gemini is called, exactly</h2>
   <div class="grid2">
     <div class="card concept">
@@ -416,7 +435,7 @@
   </div>
 </section>
 
-<footer>Team LogPulse · Bosch BGSW AI Hackathon 2026 · see also <span class="path">docs/team-guide.html</span> (who built what) ·
+<footer>Team LogPulse · Bosch BGSW AI Hackathon 2026 · see also <span class="path">docs/report.html</span> (full project report) ·
   <span class="path">docs/PROJECT-CONTEXT.md</span> (decisions and measured results)</footer>
 </main>
 </body>
