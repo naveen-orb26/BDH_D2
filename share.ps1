@@ -116,7 +116,7 @@ try {
         # --log stdout writes "url=https://....ngrok-free.app" (or .dev) once the tunnel is up
         $r = Start-ShareTunnel $exe @("http", "http://127.0.0.1:$Port", "--log", "stdout", "--log-format", "logfmt") `
             $tunLog $tunErr $tunLog "https://[a-z0-9.-]+\.ngrok(-free)?\.(app|dev|io)"
-        $errPattern = "lvl=(eror|crit)|ERR_NGROK"
+        $errPattern = "ERROR:|lvl=(eror|crit)|ERR_NGROK"
     } else {
         # cloudflared logs to stderr
         $r = Start-ShareTunnel $exe @("tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:$Port") `
@@ -125,9 +125,12 @@ try {
     }
     $tunnelProc = $r.proc; $url = $r.url
     if (-not $url) {
-        $why = Select-String -Path $tunLog, $tunErr -Pattern $errPattern -ErrorAction SilentlyContinue | Select-Object -Last 1
+        # first real error line (ngrok prints "ERROR:  <message>" to stderr, then a bare code line)
+        $why = Select-String -Path $tunErr, $tunLog -Pattern $errPattern -ErrorAction SilentlyContinue |
+            Where-Object { $_.Line.Trim() -notmatch "^ERROR:\s*$" } | Select-Object -First 1
         if ($why) { Write-Host "  $Tunnel says: $($why.Line.Trim())" -ForegroundColor Yellow }
-        Write-Host "Tunnel did not start. Full log: $tunLog" -ForegroundColor Red
+        if ($why -and $why.Line -match "too old") { Write-Host "  Fix: update ngrok once with:  & `"$exe`" update" -ForegroundColor Yellow }
+        Write-Host "Tunnel did not start. Full logs: $tunErr, $tunLog" -ForegroundColor Red
         Write-Host "The dashboard itself works locally: http://127.0.0.1:$Port (stopping it now)."
         exit 1
     }

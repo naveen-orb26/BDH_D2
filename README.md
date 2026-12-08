@@ -54,6 +54,11 @@ One-time setup:
    ```powershell
    winget install --id Ngrok.Ngrok
    ```
+   winget may install an old version. ngrok refuses free accounts on agents older than 3.30
+   (`ERR_NGROK_121`, "agent version is too old"), so update it once in a **new** PowerShell window:
+   ```powershell
+   ngrok update
+   ```
 2. Sign up free at https://dashboard.ngrok.com and copy your token from
    https://dashboard.ngrok.com/get-started/your-authtoken
 3. Open `.env` (in the repo folder, next to `share.ps1`) and add the line
