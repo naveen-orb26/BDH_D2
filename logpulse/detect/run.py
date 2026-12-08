@@ -18,7 +18,14 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import f1_score
 
-from logpulse.common.config import LABELLED, SEED, artifacts, processed
+from logpulse.common.config import (
+    LABELLED,
+    SEED,
+    UNLABELLED_CALIBRATION,
+    UNLABELLED_PERCENTILE,
+    artifacts,
+    processed,
+)
 from logpulse.common.ids import anomaly_id, evidence_id
 from logpulse.detect import d3_spike, registry
 from logpulse.detect.features import SESSION_DATASETS, _events_view
@@ -39,7 +46,14 @@ def load_inputs(dataset: str):
     return units, counts, templates
 
 
-def pick_threshold(name: str, s_val: pd.Series, y_val: pd.Series | None) -> tuple[float, str]:
+def pick_threshold(
+    name: str,
+    s_val: pd.Series,
+    y_val: pd.Series | None,
+    s_calib: pd.Series | None = None,
+    calibration: str = UNLABELLED_CALIBRATION,
+    percentile: float = UNLABELLED_PERCENTILE,
+) -> tuple[float, str]:
     if y_val is not None and y_val.nunique() == 2:
         qs = np.unique(np.quantile(s_val, np.linspace(0.0, 0.999, 400)))
         if name == "D1":                    # D1 counts new-event lines: at least 1 line must be new
@@ -50,17 +64,53 @@ def pick_threshold(name: str, s_val: pd.Series, y_val: pd.Series | None) -> tupl
         return float(best), "best F1 on validation labels" + (" (floor z=3.5)" if name == "D3" else "")
     if name == "D1":
         return 1.0, "fixed: any line of a new event type"
-    thr = float(np.quantile(s_val, 0.99))
+    target_scores = s_calib if s_calib is not None else s_val
+    thr = float(np.quantile(target_scores, percentile))
+    pct_label = f"{percentile * 100:g}th percentile"
+    src_label = {"val": "validation scores", "train": "train scores", "cv_train_val": "train+val CV scores"}.get(
+        calibration, calibration
+    )
     if name == "D3":
-        return max(thr, 3.5), "99th percentile of validation scores (floor z=3.5)"
-    return thr, "99th percentile of validation scores"
+        return max(thr, 3.5), f"{pct_label} of {src_label} (floor z=3.5)"
+    return thr, f"{pct_label} of {src_label}"
+
+
+def cv_train_val_scores(
+    det_name: str,
+    counts_tv: pd.DataFrame,
+    units_tv: pd.DataFrame,
+    units_all: pd.DataFrame,
+    n_folds: int = 5,
+    seed: int = SEED,
+) -> pd.Series:
+    """Out-of-fold detector scores across train+val (deterministic chronological blocks, never touching test)."""
+    det = registry.DETECTORS[det_name]
+    n = len(counts_tv)
+    k = max(2, min(n_folds, n))
+    idx_splits = np.array_split(np.arange(n), k)
+    oof = pd.Series(index=counts_tv.index, dtype=float)
+    for val_pos in idx_splits:
+        tr_mask = np.ones(n, dtype=bool)
+        tr_mask[val_pos] = False
+        X_tr = counts_tv.iloc[tr_mask]
+        u_tr = units_tv.iloc[tr_mask]
+        X_va = counts_tv.iloc[val_pos]
+        m = det.fit(X_tr, {"seed": seed, "units": units_all, "units_train": u_tr})
+        if m is None:
+            continue
+        oof.iloc[val_pos] = det.score(m, X_va, {"seed": seed, "units": units_all}).to_numpy()
+    return oof.dropna()
 
 
 def fmt(x: float) -> str:
     return f"{x:.1f}" if abs(x - round(x)) > 1e-9 else f"{int(round(x))}"
 
 
-def run_detection(dataset: str) -> pd.DataFrame:
+def run_detection(
+    dataset: str,
+    calibration: str = UNLABELLED_CALIBRATION,
+    percentile: float = UNLABELLED_PERCENTILE,
+) -> pd.DataFrame:
     t0 = time.time()
     labelled = dataset in LABELLED
     units, counts, templates = load_inputs(dataset)
@@ -68,6 +118,7 @@ def run_detection(dataset: str) -> pd.DataFrame:
     base_t = pd.read_parquet(art / "baseline_templates.parquet").set_index("template_id")
     tr = units["split"] == "train"
     val = units["split"] == "val"
+    tv = tr | val
     ctx = {"seed": SEED, "units": units, "units_train": units[tr]}
 
     # ---- 1-2: fit, score, thresholds ----
@@ -81,7 +132,18 @@ def run_detection(dataset: str) -> pd.DataFrame:
             continue
         models[name] = m
         scores[name] = det.score(m, counts, ctx)
-        thr, how = pick_threshold(name, scores.loc[val, name], y_val)
+        s_calib = None
+        if not labelled and name != "D1":
+            if calibration == "train":
+                s_calib = scores.loc[tr, name]
+            elif calibration == "cv_train_val":
+                s_calib = cv_train_val_scores(name, counts[tv], units[tv], units, seed=SEED)
+            elif calibration != "val":
+                raise ValueError(f"Unknown unlabelled calibration {calibration!r}")
+        thr, how = pick_threshold(
+            name, scores.loc[val, name], y_val,
+            s_calib=s_calib, calibration=calibration, percentile=percentile,
+        )
         thresholds[name] = {"threshold": thr, "chosen_by": how, "description": det.DESCRIPTION}
     z = d3_spike.zscores(models["D3"], units)
     scores = scores.join(z)
