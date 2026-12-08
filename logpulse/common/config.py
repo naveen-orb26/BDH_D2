@@ -21,6 +21,7 @@ TIMING_LINES = 500_000         # time this many lines, then print a projection
 BUDGET_MINUTES = 20            # projection above this -> slice and log it in profile.json
 WINDOWS_MAX_LINES = 2_000_000  # Windows: stream the archive and stop here
 SPLIT = (0.6, 0.2, 0.2)        # chronological train / val / test
+DRAIN_PERIODIC_RELEARN = False # C2 experiment flag (default OFF): periodic Drain3 re-learning on recent data
 ASSUMED_YEAR = {"openssh": 2017, "proxifier": 2016}   # these logs have no year in the timestamp
 
 DATASETS = ["hdfs", "bgl", "windows", "healthapp", "openssh", "proxifier"]

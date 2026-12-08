@@ -195,6 +195,20 @@ with tabs[1]:
         fig.update_traces(line=dict(width=2))
         st.plotly_chart(style(fig.update_layout(title="Top 5 event types (lines per bucket)"), 320),
                         use_container_width=True)
+        drift_p = artifacts(ds) / "drift_timeline.parquet"
+        drift_s = load_json((artifacts(ds) / "drift_summary.json").as_posix())
+        if drift_p.exists() and drift_s:
+            with st.expander("Drift diagnostic: new-event rate & train-vs-test distance"):
+                d_te = drift_s["train_vs_test_distance"]
+                dc = st.columns(3)
+                dc[0].metric("Train vs Test JSD", d_te["jsd_base2"])
+                dc[1].metric("Train vs Test TVD", d_te["tvd"])
+                dc[2].metric("Test new-event line rate", f"{drift_s['new_event_line_rate_by_split']['test']:.3%}")
+                dt = pd.read_parquet(drift_p)
+                fig_d = px.line(dt, x="start", y=["new_event_line_rate", "jsd_vs_train"],
+                                color_discrete_sequence=SERIES[:2])
+                st.plotly_chart(style(fig_d.update_layout(title="New-event rate & JSD vs train over time"), 260),
+                                use_container_width=True)
 
 # ---------------- Anomalies ----------------
 with tabs[2]:
