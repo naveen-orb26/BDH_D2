@@ -12,23 +12,23 @@ Repo: https://github.com/naveen-orb26/BDH_D2 (branch `main`; replaces the earlie
 | Field | Value |
 |---|---|
 | Architecture | **LOCKED v1.0, 14:25 Mon.** Change only by a new entry in §10 |
-| Current phase | **Day 1 done (Phases 0–2).** Waiting for "go to Day 2" |
-| Works end-to-end (verified live) | All 6 datasets: raw archive → adapter → Drain3 (learn/freeze/match) → events/templates Parquet → profile → units + counts → D1/D2/D3/D5 (+ LightGBM on HDFS/BGL) → vote/severity → evidence (raw line numbers, top event types, unit vs baseline) + SHAP + counterfactual → evaluator → LangGraph agents (Orchestrator → Parser → Log Analysis → Critic → code gate) → findings.json + trace → Streamlit dashboard. Rerun diff = 0 on all datasets. |
+| Current phase | **Day 2: Milestone 3a built (design v2, §4.1): correlation, prediction, Correlation + Prediction agents, Skeptic, UI tabs (Incidents & chains, Causal graph, Risk & prediction). Results in §9.1.** Milestone 3b phase A built (runbooks, BM25 + trigger match with abstain, Advisor rules path, Advisor tab with approve/reject recorded only). Next: 3b phase B (interrupt + SQLite checkpointer, MCP server, counterfactual expected impact, LLM ReAct, advisor eval) |
+| Works end-to-end (verified live) | All 6 datasets: raw archive → adapter → Drain3 (learn/freeze/match) → events/templates Parquet → profile → units + counts → D1/D2/D3/D5 (+ LightGBM on HDFS/BGL) → vote/severity → evidence (raw line numbers, top event types, unit vs baseline) + SHAP + counterfactual → evaluator → LangGraph agents (Orchestrator → Parser → Log Analysis → Correlation → Prediction → Critic/Skeptic → code gate) → findings.json + trace → Streamlit dashboard. Day 2 `correlate`: grid → incidents → stable Granger edges (+PCMCI) → Hawkes → hazard prediction / unsupervised risk → knowledge graph + evidence. Rerun diff = 0 on all datasets. |
 | Simulated / mocked (say so in the demo) | **No LLM yet: all agents run their rules path** (`generated_by = rules`). Results on Windows, HealthApp, OpenSSH, Proxifier are **SYNTHETIC injections** (+ OpenSSH **PSEUDO-labels**). Windows = first 2M lines only. SQLite checkpointer not installed: in-memory checkpointer. |
-| LLM provider + API key | **PENDING – the team supplies it when the agents are implemented.** Code path is ready (`agents/llm.py`); needs `langchain` + the provider package |
+| LLM provider + API key | **Gemini `google_genai:gemini-3.5-flash`** (8 Dec), key in `.env` only (`GOOGLE_API_KEY`). `gemini-2.5-flash` is closed to new keys. Tool-calling smoke test passed (`python -m logpulse.agents.llm_smoke`). Free-tier quota (429) and slow calls happen: every agent falls back to rules; the Advisor's LLM budget is 45 s |
 | Open decisions | LLM provider; whether to install `langgraph-checkpoint-sqlite`; push to GitHub |
 
 **How to run** (from `E:\BGSW`):
 ```
 .venv\Scripts\python -m logpulse.cli download --dataset all        # extract archives (Windows streamed, 2M lines) + 2k samples
-.venv\Scripts\python -m logpulse.cli all --dataset openssh          # parse -> profile -> chunk -> detect -> evaluate -> analyse
+.venv\Scripts\python -m logpulse.cli all --dataset openssh          # parse -> profile -> chunk -> detect -> evaluate -> correlate -> analyse
 .venv\Scripts\python -m logpulse.cli parser-accuracy --dataset all
 .venv\Scripts\python -m logpulse.eval.rerun_diff --dataset all      # after a second `detect`: must print "identical"
 .venv\Scripts\python -m logpulse.eval.report                        # the §9 table
 .venv\Scripts\python -m tests.test_agents                           # Critic + gate reject an invented number
 .venv\Scripts\streamlit run logpulse/ui/app.py                      # dashboard on 127.0.0.1:8501
 ```
-**Share with a link:** `powershell -ExecutionPolicy Bypass -File share.ps1` (needs ngrok + `NGROK_AUTHTOKEN` in `.env`): read-only dashboard through an ngrok tunnel; the app keeps running on the laptop. Limits: `README.md` §3.
+**Hosting:** none. The dashboard runs locally in Streamlit on 127.0.0.1 (decision 8 Dec, §10); `share.ps1` is kept but unused.
 
 ## 1. One-line pitch
 LogPulse learns what "normal" looks like in each system's logs, flags what is different with the exact log lines as proof, and (Day 2) predicts and explains incidents before they happen. ML does the detecting, LLM agents do the reasoning, and code checks every number.
@@ -100,8 +100,8 @@ All Day 2 output also goes through the Critic and the code gate.
 | Parser | 1 | ReAct | Header layout of a new format; template names + categories | `sample_lines`, `test_layout`, `run_drain`, `save_template_names` | ≥99% parse rate; max 3 tries; names checked by code |
 | Log Analysis | 1 | ReAct + tools | Grouping, window size, which detectors; which anomalies to investigate | `profile`, `run_detector`, `score_on_validation`, `get_anomalies`, `get_raw_lines`, `compare_to_baseline`, `explain_shap`, `counterfactual` | configs only from registry; top-K ≤ 20; max 8 tool calls per anomaly |
 | Critic | 1 | Reflection | Is each claim supported, overstated, or missing evidence? | `get_evidence`, `recompute_stat` | max 2 rounds; code gate is final |
-| Correlation | 2 | ReAct | Which event chains matter | timeline, co-occurrence, Granger / PCMCI (within one dataset) | shown as "precedes and predicts", never "proves" |
-| Prediction | 2 | Tool use | Horizon; explains the risk | next-window model (LightGBM + SHAP), lead time | metrics shown beside every prediction |
+| Correlation | 2 | ReAct | Which incidents to link; which chain explains them | incidents, timeline, stable Granger + PCMCI, Hawkes excitation, PageRank root cause, knowledge graph (within one dataset) | shown as "precedes and predicts", never "proves"; every edge must survive the Skeptic's refutation tests |
+| Prediction | 2 | Tool use | Horizon; explains the risk | discrete-time hazard model (LightGBM + SHAP), walk-forward retraining + drift monitor, conformal alarm levels, precursor signatures | metrics + baselines shown beside every prediction |
 | Advisor | 2 | ReAct + RAG | Answers questions; ranks actions | all read tools, BM25 runbook search | actions are proposals; LangGraph `interrupt` for approval |
 
 **Stack**
@@ -121,6 +121,36 @@ All Day 2 output also goes through the Critic and the code gate.
 **Until the key is supplied:** `LLM_MODEL` is unset, `get_llm()` returns `None`, the Orchestrator uses its default plan, and the Parser, Log Analysis and Critic agents use their rules path. Phases 0–1 never need the LLM, so nothing is blocked.
 
 **Single-writer rule:** only the pipeline writes Parquet. Agents and the dashboard open DuckDB **read-only**.
+
+### 4.1 Day 2 design v2 (Milestone 3a) – what changed and why
+Agreed 8 Dec (§10). The original Day 2 plan (pairwise Granger + out-degree; one LightGBM per fixed horizon) is replaced.
+Every change answers a weakness that our **own Day 1 numbers** exposed (§9):
+- BGL drifts: LightGBM trained on the first 60% scores F1 0.155 on the last 20%. A frozen model will fail again.
+- Window-level early warning is not above chance on BGL (0.649 vs chance 0.735). "Predicts" must beat a baseline.
+- Logs are bursty point events. Pairwise Granger on window counts turns a shared burst or a common driver into a fake "A→B".
+
+| ID | Component | What it does | Why (the judge's question it answers) |
+|---|---|---|---|
+| C1 | **Incidents** (`xai/incidents.py`) | Merge anomalies close in time (gap ≤ 2 units) whose top event types overlap (Jaccard ≥ 0.2) into one incident; agents reason per incident | One failure fires dozens of windows. "10 incidents" is readable; "1,000 flags" is noise |
+| C2 | **Stable causal edges** (`xai/causal.py`) | Granger F-test (lags 1–3) between the 20 most frequent event types (≥20 occurrences) on train+val, BH-FDR q=0.05; repeated on 50 moving-block bootstraps, edge kept if significant in ≥70%; PCMCI (tigramite, ParCorr) as a confounder-aware second opinion; **out-of-sample check**: the edge must still reduce B's prediction error on the test split | "How do you know the edge is not chance or a common driver?" → stability %, PCMCI agreement, and a test-split gain for every edge |
+| C3 | **Hawkes excitation** (`xai/hawkes.py`) | Discrete-time multivariate Hawkes model (exponential kernel, EM, numpy): base rate per event type + excitation A→B; decay picked on validation likelihood | Separates "B bursts by itself" (self-excitation) from "A triggers B". Gives a readable number: *each A is followed by α extra B within a half-life of h minutes* |
+| C4 | **Root-cause ranking** (`xai/rootcause.py`) | Personalized PageRank (damping 0.85) on the reversed edge graph, started from the incident's over-baseline event types | Published random-walk RCA method (used for microservices); ranks causes near *this* incident instead of hubs that link to everything |
+| P1 | **Hazard prediction** (`detect/predict.py`) | One LightGBM discrete-time hazard model: rows (t, k) = "failure starts exactly k steps after t, given none before"; P(failure within 15/30/60 min) = 1 − Π(1 − h_k); SHAP on top | One model gives every horizon, probabilities are consistent (60 min ≥ 30 min), and expected time-to-failure comes out of the model |
+| P2 | **Walk-forward + drift monitor** | Expanding-window retraining over the val+test period; population stability index (PSI) per feature, drift flag at PSI > 0.25; reported next to the train-once model | Answers BGL drift with numbers: frozen vs walk-forward F1 on the same test windows |
+| P3 | **Conformal alarm levels** | Isotonic calibration on validation; alarm thresholds = quantiles of validation scores on non-failure steps for target false-alarm rates (High 1%, Medium 5%) | "How sure are you?" → a controlled false-alarm rate (valid if the data does not drift; P2 tells us when it does). Test false-alarm rate printed next to the target |
+| P4 | **Precursor signatures** (`detect/precursors.py`) | Event types whose presence in the hour before a failure episode has lift ≥ 2 vs normal hours (support ≥ 5 episodes), learnt on train+val; + CUSUM change detection on the anomaly score | Readable warning signs. Gives the 4 unlabelled datasets a defensible **unsupervised risk** (episodes = bursts of High flags, marked as such) |
+| E1 | **Early-warning scoring** (`eval/early_warning.py`) | Per failure episode (not per window): early recall within the horizon, median lead time, false alarms/day; always beside a **persistence** baseline (alarm when now is anomalous) and a **chance** baseline at the same alarm rate | The fair test of "predicts". Day 1 window-level numbers hid this |
+| A1 | **Skeptic Critic** | For every causal claim the Critic runs refutation tools: block-shuffle test (edge must beat 95% of shuffled copies), common-driver check (edge survives conditioning on the strongest other parent), time-order check. A refuted claim is removed | Turns "every number is checked" into "every claim survives an attempt to disprove it" |
+| A2 | **Knowledge graph** (`xai/graph.py`) | Per dataset `graph_nodes.parquet` (event_type, component, incident) + `graph_edges.parquet` (precedes_predicts, excites, precursor_of, part_of, in_component; weight, lag, method, confidence, evidence_id) | One shared memory: Correlation writes it, Prediction and the 3b Advisor read it; the Advisor's retrieval will be graph-grounded, not only BM25 |
+
+**Definitions (fixed, so numbers are reproducible):**
+- *Time grid for causal/prediction:* window datasets use their unit window if the series has ≤10,000 steps, else the smallest of 60/300/600/1800/3600 s that fits; HDFS uses 5-min buckets of block start times.
+- *Failure episode:* labelled sets – consecutive labelled-anomalous steps (gap ≤ 1 step) form one episode; HDFS – a 5-min bucket whose count of anomalous blocks is ≥ the train 95th percentile. Unlabelled sets – consecutive steps with a High flag (UNSUPERVISED, marked).
+- *Horizons:* 15, 30, 60 min; the agent picks the one with the best validation early-warning score.
+- Agent flow on Day 2: Orchestrator → Parser → Log Analysis → **Correlation → Prediction** → Critic (Skeptic, ≤2 rounds) → code gate. Rules path when no LLM.
+- New packages: `statsmodels` (Granger cross-check), `tigramite` (PCMCI). Granger, Hawkes, PageRank, conformal, CUSUM are plain numpy/scipy so the team can explain each line.
+- Cut order if late: C3 Hawkes → P2 walk-forward → A1 refutation → C2 bootstrap (plain FDR Granger stays).
+
 
 ## 5. Datasets (all 6 LogHub system types)
 | System type | Dataset | Lines | Raw size | Labels | Chunk by | Mode |
@@ -161,7 +191,7 @@ Work is done **phase by phase**, in the order below. A phase starts only when th
 | 0 Setup | 1 | Repo skeleton, schema, downloads, CLI | Proxifier 2k sample parses |
 | 1 Milestone 1 | 1 | Adapters, Drain3, Parquet, profiles, count tables, timeline UI | All 6 datasets profiled with real numbers |
 | 2 Milestone 2 | 1 | Detectors, evidence, evaluator, SHAP, Log Analysis + Critic agents, UI | Day 1 demo (§11) runs live |
-| 3 Milestone 3a | 2 | Correlation + Prediction agents, causal tool, risk + lead time | Event chains + risk scores with metrics |
+| 3 Milestone 3a | 2 | Design v2 (§4.1): incidents, stable causal edges, Hawkes, root-cause PageRank, hazard prediction, conformal alarms, precursors, knowledge graph, Skeptic Critic | Incident chains + risk scores with lead time, beating baselines (or saying they don't) |
 | 4 Milestone 3b | 2 | Advisor agent, runbooks, human approval, MCP server | Grounded Q&A; actions wait for approval |
 | 5 Final | 2 | End-to-end dashboard, rehearsal, pitch | Day 2 checkpoint answered live |
 
@@ -240,7 +270,60 @@ Generated by `python -m logpulse.eval.report` on 7 Dec (Day 1). All detector num
 - Parser: Proxifier `sim_th` was picked on the same 2k sample it is scored on (GA 1.000 is optimistic). Proxifier PA 0.516 is low because LogHub writes `bytes<*>sent` while we drop the bracketed size.
 - Windows slice: CBS logs come in bursts; even with 5 s windows the val split has only 61 units.
 
+### 9.1 Day 2, Milestone 3a (measured 8 Dec)
+Generated by `python -m logpulse.cli correlate --dataset <name>` (numbers read from `artifacts/<ds>/causal.json`, `hawkes.json`, `prediction*.json`, `block_prediction.json` and the incidents/links Parquet). Edges = "A precedes and predicts B", never proof. Fit = train+val steps; test = the last 20%.
+
+**Correlation (C1–C4, A2)**
+
+| Dataset | Grid | Incidents (train/val/test) | Pairs tested → FDR-significant → stable | Stable & PCMCI agrees / test-confirmed | Hawkes edges (half-life) | Incident links (≤60 min) |
+|---|---|---|---|---|---|---|
+| hdfs | 60 s | 90 failure modes (71/11/8) | 380 → 256 → 86 | 67 / 52 | 40 (30 s) | 290 |
+| bgl | 300 s | 2,184 bursts (420/834/930) | 380 → 117 → 4 | 0 / 1 | 16 (2,400 s) | 144 |
+| windows | 60 s | 12 bursts (7/0/5) | 380 → 288 → 100 | 100 / 44 | 48 (240 s) | 4 |
+| healthapp | 600 s | 22 bursts (12/4/6) | 380 → 166 → 50 | 17 / 15 | 73 (300 s) | 0 |
+| openssh | 600 s | 10 bursts (4/2/4) | 380 → 175 → 47 | 41 / 37 | 32 (300 s) | 0 |
+| proxifier | 300 s | 10 bursts (7/3/0) | 30 → 29 → 9 | 5 / 0 | 12 (150 s) | 4 |
+
+Stable = BH-FDR q 0.05 + selected in ≥70% of 50 block bootstraps + partial R² ≥ 0.02. Test-confirmed = the edge still lowers the out-of-sample error on the test split. Example chain (HDFS): E11 "ask to replicate" → E7/E6, lag 120 s, test gain 0.45; it survives all three Skeptic tests. The Skeptic (common-driver test) refuted HDFS E5→E21 and OpenSSH E13→E14, E19→E14; the gate drops refuted edges from the findings.
+
+**Prediction, all failures (P1–P3, E1), test split, scored per episode**
+
+| Dataset | Horizon | Test episodes | Method | Early recall | Median lead | False alarms/day | Lift vs chance |
+|---|---|---|---|---|---|---|---|
+| bgl | 15 min | 176 | Hazard, trained once | 0.114 | 15 min | 8.13 | **1.30** |
+| bgl | 15 min | 176 | Hazard, walk-forward | 0.239 | 15 min | 21.97 | 1.07 |
+| bgl | 15 min | 176 | Persistence (Day 1 High flag) | 0.335 | 10 min | 29.62 | 1.16 |
+| bgl | 15 min | 176 | Unsupervised risk (precursors + CUSUM) | 0.278 | 15 min | 91.57 | 0.40 |
+
+BGL horizon chosen on validation (highest lift over chance). Conformal alarm levels (targets High 1%, Medium 5% false-alarm rate on failure-free steps) measured on test: trained once 0.0056 / 0.0291; walk-forward 0.0148 / 0.0786. Drift: PSI > 0.25 on 2.7% → 15.1% of features across the 4 test folds.
+
+**BGL major failures (≥ 3 failing steps), 30 min horizon, 8 test episodes:** hazard (trained once) early recall 0.125, lift 0.71; walk-forward 0.25, lift 0.65; unsupervised risk 0.625, lift 0.68; **persistence 0.75, lead 30 min, lift 1.42**.
+
+**HDFS block failure from its first N events (Target 2b, REAL labels):** N = 5 chosen on validation F1. Test (119,468 blocks, 905 anomalous, base rate 0.0076): P 0.204, R 0.236, F1 0.219, MCC 0.213, PR-AUC 0.236 (precision 26.9× the base rate). Early: 213 of 904 failing blocks were flagged before their first warning/error line (early recall 0.236, median lead 6.7 min; random alarms at the same rate: 0.0088). Rule baseline "prefix already has a warning" F1 0.002.
+
+**Not enough test episodes to judge (< 5), reported and marked in UI and findings:** HDFS time-based prediction (4 test episodes; only 1 scorable at 60 min) and the 4 unlabelled datasets (Windows 1, HealthApp 4, OpenSSH 4, Proxifier 1). Their risk is **UNSUPERVISED** (episodes = bursts of Day 1 High flags); with < 5 training episodes no precursor signature can be learnt, so their risk is CUSUM only. Windows and Proxifier calibrate on val + the last 20% of train (val has 5 and 46 steps).
+
+**What the Day 2 numbers say (honestly):**
+- Correlation is strong on HDFS (52 test-confirmed edges, PCMCI agrees on 67 of 86) and weak on BGL (4 stable edges): BGL drifts, so few links hold across its 215 days.
+- BGL prediction beats chance only modestly (lift 1.30 at 15 min) and the simple persistence baseline is competitive; for major failures persistence wins. We report this rather than hide it.
+- HDFS block-prefix prediction is the clearest early-warning result: about a quarter of failing blocks are caught from their first 5 events, before any warning line.
+
 ## 10. Decisions log (newest first)
+- 12:05 Tue 8 Dec – Milestone 3b phase B built. Packages added (team go-ahead): `mcp` 2.3.0, `langgraph-checkpoint-sqlite` 3.1.3, `langchain` 1.5.2, `langchain-google-genai` 4.5.4. LLM = Gemini 3.5 Flash. Advisor LLM path = ReAct over 4 read tools, answer gated by the validator + overclaim check, else rules answer; actions + confidence always computed by code. Expected impact = Day 1 counterfactual coverage of the runbook's trigger event types. Approval = LangGraph `interrupt` + SQLite checkpointer (`agents/approval.py`). MCP server (`mcp/server.py`) wraps `tools.py`, 7 tools, stdio, read-only; agents keep calling `tools.py` in-process (same code), MCP is for external clients. Team guide: `docs/TEAM-GUIDE.md`.
+- 11:50 Tue 8 Dec – Milestone 3b split into two phases (time). **Phase A** (explainable core, no new packages): 6 runbooks written only from patterns found in our incidents (`knowledge/runbooks/`), own BM25 + check that the runbook's trigger event types appear in the incident, withhold when either is weak; Advisor rules path for the 3 questions (why / what to do / most at risk; labelled ranked, UNSUPERVISED listed apart); confidence High/Medium/Low computed in code (trigger overlap, text match, real labels, Skeptic refutation); every answer checked by the validator; actions are proposals, approve/reject only appends to `runs/approvals.jsonl`. **Phase B** (needs packages `mcp`, `langgraph-checkpoint-sqlite`, decision pending): LangGraph interrupt, MCP server over `tools.py`, counterfactual expected impact, LLM ReAct, advisor eval.
+- 8 Dec Day 2 – **Milestone 3a implementation decisions** (no architecture change; all measured, code comments say why):
+  - Time grid: unit window if ≤100k steps, else 60/300 s (Windows 60 s, Proxifier 300 s); HDFS 60 s.
+  - Incidents: *burst* for window datasets (gap ≤ max(2 steps, 30 min), Jaccard ≥ 0.2); *failure_mode* for HDFS (same 2 top event types, ≥20 sessions, split at 30 min gaps), because HDFS failures do not burst (2–3% of blocks anomalous every minute in all splits).
+  - Causal edges: conditional Granger with **total log volume as a control** (otherwise everything "predicts" everything through traffic) and an **effect-size bar** (partial R² ≥ 0.02; OpenSSH 158 → 47 edges). The 20 event types = incident drivers first, then the most frequent. Fast all-pairs Granger (Gram matrices) checked equal to statsmodels.
+  - Root-cause wording → "origin candidates": the Critic flags the word "cause" (hard rule 11).
+  - Incident links need time order + a kept edge; a shared component is reported, not required (cross-component propagation such as HDFS NameNode → DataNode is the point).
+  - Precursors learnt on train only (val stays clean). If val has < 200 grid steps (Windows 5, Proxifier 46: our split is by line count) thresholds use val + the last 20% of train.
+  - Alarm thresholds on raw hazard scores (isotonic plateaus made High = Medium); calibrated probability only for display.
+  - Prediction targets added (team decision, defined before results were seen): **BGL major failures** (≥ 3 failing 5-min steps) and **HDFS block failure from its first N events** (N ∈ {3,5,8,10} picked on val F1; "early" = before the block's first warning/error line).
+  - Agents: Correlation + Prediction nodes after Log Analysis; the Critic sends each flagged section back to its owner; the Skeptic refutes edge claims (block shuffle, common driver, time order); the gate checks all sections and drops refuted edges. Rules path everywhere (LLM still pending).
+  - Determinism: Day 2 tables hashed in `manifest_d2.json`; block rows sorted before LightGBM (DuckDB row order is not fixed).
+- 8 Dec Day 2 – **Day 2 design v2 for Milestone 3a** (§4.1), chosen by the team: C1 incidents, C2 stable Granger + PCMCI + test-split check, C3 Hawkes excitation, C4 PageRank root cause, P1 discrete-time hazard model, P2 walk-forward + PSI drift, P3 conformal alarm levels, P4 precursor signatures, E1 episode-level early-warning scoring with persistence + chance baselines, A1 Skeptic Critic (refutation tests), A2 per-dataset knowledge graph. Reason: Day 1 showed BGL drift (LightGBM F1 0.155), early warning not above chance (0.649 vs 0.735), and bursty logs make pairwise Granger produce false edges. New packages: statsmodels, tigramite. Schema gains Incident, CausalEdge, EventChain, RiskScore models (additive; Day 1 contracts unchanged).
+- 8 Dec Day 2 – **No hosting:** the team runs LogPulse locally in Streamlit (127.0.0.1) only. The ngrok/Cloudflare share (`share.ps1`) is not used for the demo.
 - 8 Dec Day 2 (morning) – Sharing: the dashboard stays on the laptop (bound to 127.0.0.1) and is shared through a Cloudflare quick tunnel (`share.ps1`), read-only (`LOGPULSE_SHARE=1` hides "Run agents now"). No cloud hosting, no data upload; Docker postponed. Repo moved to github.com/naveen-orb26/BDH_D2.
 - 8 Dec Day 2 (morning) – Tunnel switched to **ngrok**: Cloudflare quick tunnels returned HTTP 429 (rate limit) from our network on every try; localhost.run free tier gave a link but throttled each file to ~100 s, so the page never loaded. ngrok needs a free account; token in `.env` (`NGROK_AUTHTOKEN`), never in git. `-Tunnel cloudflare` kept as an option.
 - 7 Dec Day 1 (end) – Day 1 implementation decisions (no architecture change):
@@ -376,3 +459,18 @@ Each detector gives every unit a **score**. A unit is **flagged** by that detect
 | **Findings** | The agents' output (`findings.json`): top anomalies, early signals, affected components, evaluation summary, and who wrote it (`generated_by`). |
 | **Trace** | A log of every agent step and tool call (`runs/<dataset>_*.jsonl`), shown in the Agent trace tab. |
 | **Registry** | The fixed list of detectors an agent may choose from (`detect/registry.py`). Agents can't invent new ones. |
+
+### 13.8 Day 2: incidents, edges and prediction
+- **Incident:** anomalies that belong to the same failure. *Burst* = High/Medium flags close in time with overlapping event types. *Failure mode* (HDFS) = flagged blocks sharing the same two top event types.
+- **Edge A → B ("precedes and predicts"):** past counts of A improve the prediction of B beyond B's own past and the total log volume (Granger test). Never read as "A causes B".
+- **Stable edge:** significant after false-discovery control, in at least 70% of 50 bootstrap re-samples, and explains at least 2% of B's remaining variance. *PCMCI agrees* = a second method that also checks for common drivers finds it. *Confirmed on test* = it still improves predictions on the held-out test split.
+- **Hawkes (triggers):** how much each A event raises the rate of B shortly after. Per event type it splits events into *background*, *self-burst* and *triggered by others*. Half-life = how fast the effect fades.
+- **Origin candidates:** personalized PageRank. A random walk starts at the incident's event types and walks backwards along edges; event types where it spends most time are the likely origin.
+- **Skeptic:** the Critic tries to break each claimed edge: block shuffle (does the edge beat 95% of shuffled copies?), common driver (does it survive when the strongest other predictor is added?), time order. A refuted edge is removed from the findings.
+- **Failure episode:** consecutive failing steps. Labelled sets use real labels; unlabelled sets use bursts of High flags (UNSUPERVISED).
+- **Hazard model:** predicts "a failure starts exactly k steps from now"; combining k = 1..h gives the probability of a failure within h minutes.
+- **Early recall / lead / lift vs chance:** share of episodes warned before they start; minutes of warning; early recall divided by what random alarms at the same rate would get (above 1 = better than chance).
+- **Persistence baseline:** "alarm when the Day 1 detectors already flag High now". **Walk-forward:** retrain on everything before each test block. **PSI:** how far a feature's distribution moved from train (> 0.25 = drifted).
+- **Alarm levels:** thresholds chosen on validation so that at most 1% (High) / 5% (Medium) of failure-free steps alarm; the test rate is shown next to the target.
+- **Block prediction (HDFS):** predicts whether a block will fail from its first N events; *early* = before the block logs any warning or error.
+

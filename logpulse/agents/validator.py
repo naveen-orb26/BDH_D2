@@ -6,6 +6,7 @@ import re
 NUM = re.compile(r"(?<![\w.])-?\d+(?:,\d{3})*(?:\.\d+)?(?![\w])")
 EV_ID = re.compile(r"\bEV-[0-9a-f]{10}\b")
 AN_ID = re.compile(r"\bA-[0-9a-f]{12}\b")
+INC_ID = re.compile(r"\bI-[0-9a-f]{10}\b")
 
 
 def _walk(obj, out: list):
@@ -25,11 +26,12 @@ def _walk(obj, out: list):
 
 
 class FactIndex:
-    def __init__(self, facts: dict, evidence_ids: set[str], anomaly_ids: set[str]):
+    def __init__(self, facts: dict, evidence_ids: set[str], anomaly_ids: set[str],
+                 incident_ids: frozenset[str] | set[str] = frozenset()):
         nums: list[float] = []
         _walk(facts, nums)
         self.by_precision = {d: {round(x, d) for x in nums} for d in range(5)}
-        self.evidence_ids, self.anomaly_ids = evidence_ids, anomaly_ids
+        self.evidence_ids, self.anomaly_ids, self.incident_ids = evidence_ids, anomaly_ids, incident_ids
 
     def number_ok(self, token: str) -> bool:
         t = token.replace(",", "")
@@ -42,6 +44,7 @@ class FactIndex:
         problems += [f"unknown evidence id {e}" for e in set(EV_ID.findall(text)) | set(evidence_ids)
                      if e not in self.evidence_ids]
         problems += [f"unknown anomaly id {a}" for a in AN_ID.findall(text) if a not in self.anomaly_ids]
+        problems += [f"unknown incident id {i}" for i in INC_ID.findall(text) if i not in self.incident_ids]
         if not evidence_ids:
             problems.append("no evidence id")
         return problems

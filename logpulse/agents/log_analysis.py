@@ -215,18 +215,21 @@ def log_analysis(state: AgentState) -> dict:
     ds = state["dataset"]
     tr = []
     try:
-        if state.get("verdict") == "revise":            # Critic asked for changes: replace flagged findings
+        if set(state.get("revise_sections", [])) & {"top_anomalies", "early_signals"}:   # Critic sent it back
             rules = rules_drafts(state["facts"])
             drafts = {k: list(v) for k, v in state["drafts"].items()}
             for issue in state.get("critic_issues", []):
                 sec, i = issue["section"], issue["index"]
+                if sec not in ("top_anomalies", "early_signals"):
+                    continue
                 by_id = {d["anomaly_id"]: d for d in rules[sec]}
                 old = drafts[sec][i]
                 drafts[sec][i] = by_id.get(old.get("anomaly_id")) or {"text": "", "evidence_ids": [], "drop": True}
             drafts = {k: [d for d in v if not d.get("drop")] for k, v in drafts.items()}
             tr.append(event("log_analysis", "revise", replaced=len(state.get("critic_issues", []))))
-            return {"drafts": drafts, "verdict": "", "done": [d for d in state["done"] if d != "critic"],
-                    "trace": tr}
+            return {"drafts": {**state["drafts"], **drafts},
+                    "revise_sections": [s for s in state["revise_sections"] if s not in ("top_anomalies", "early_signals")],
+                    "done": state.get("done", []) + ["log_analysis"], "trace": tr}
         facts = build_facts(ds, tr)
         model = None if state.get("no_llm") else llm.get_llm()
         drafts, by = None, "rules"

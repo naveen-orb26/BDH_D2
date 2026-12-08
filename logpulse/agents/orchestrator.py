@@ -6,10 +6,15 @@ from logpulse.agents.state import AgentState, event
 
 STEPS = {"parser": "check parsed data (parse rate, templates); run the pipeline if outputs are missing",
          "log_analysis": "pick detectors from the registry, investigate the top anomalies, draft findings",
+         "correlation": "link incidents into event chains (stable edges, Hawkes, root-cause PageRank)",
+         "prediction": "pick the warning horizon, explain the risk next to baselines (hazard model / unsupervised risk)",
          "critic": "check every claim against evidence (max 2 rounds)",
          "gate": "code gate: every number and ID must exist; write findings.json"}
-DEPENDS = {"parser": [], "log_analysis": ["parser"], "critic": ["log_analysis"], "gate": ["critic"]}
-DEFAULT_PLAN = ["parser", "log_analysis", "critic", "gate"]
+DEPENDS = {"parser": [], "log_analysis": ["parser"], "correlation": ["log_analysis"], "prediction": ["log_analysis"],
+           "critic": ["log_analysis"], "gate": ["critic"]}
+DEFAULT_PLAN = ["parser", "log_analysis", "correlation", "prediction", "critic", "gate"]
+SECTION_OWNER = {"top_anomalies": "log_analysis", "early_signals": "log_analysis", "event_chains": "correlation",
+                 "risk": "prediction"}
 MAX_REPLANS = 2
 
 

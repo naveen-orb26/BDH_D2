@@ -8,7 +8,8 @@ import json
 import os
 import re
 
-TIMEOUT_S = 60
+TIMEOUT_S = 30
+KEY_FOR = {"google_genai": "GOOGLE_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
 _IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?![\d.])")
 _HOST = re.compile(r"\b(?:[a-zA-Z0-9-]+\.)+(?:com|net|org|edu|hk|cn|io|local|lan|internal)\b(?::\d+)?")
 
@@ -21,6 +22,10 @@ def get_llm():
     """Chat model or None (LLM_MODEL unset, package missing, or init failed)."""
     name = model_name()
     if not name:
+        return None
+    key = KEY_FOR.get(name.split(":", 1)[0])
+    if key and not os.environ.get(key):
+        print(f"[llm] {name!r} needs {key} in .env (empty). Using the rules path.")
         return None
     try:
         from langchain.chat_models import init_chat_model     # needs `langchain` + the provider package

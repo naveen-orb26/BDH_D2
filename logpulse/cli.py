@@ -7,13 +7,15 @@
     python -m logpulse.cli parser-accuracy --dataset all
     python -m logpulse.cli detect   --dataset proxifier
     python -m logpulse.cli evaluate --dataset proxifier
+    python -m logpulse.cli correlate --dataset proxifier     (Day 2: grid, incidents, causal, Hawkes, prediction, graph)
     python -m logpulse.cli analyse  --dataset proxifier
-    python -m logpulse.cli all      --dataset proxifier      (parse -> profile -> chunk -> detect -> evaluate -> analyse)
+    python -m logpulse.cli all      --dataset proxifier      (parse -> ... -> evaluate -> correlate -> analyse)
 """
 import argparse
+import json
 import sys
 
-from logpulse.common.config import DATASETS, check_dataset
+from logpulse.common.config import DATASETS, artifacts, check_dataset
 
 
 def cmd_download(ds, a):
@@ -56,19 +58,40 @@ def cmd_evaluate(ds, a):
     evaluate(ds)
 
 
+def cmd_correlate(ds, a):
+    from logpulse.detect.predict import run_prediction
+    from logpulse.xai.causal import build_edges
+    from logpulse.xai.graph import build_graph
+    from logpulse.xai.hawkes import build_hawkes
+    from logpulse.xai.incidents import build_incidents
+    from logpulse.xai.timeline import build_grid
+    from logpulse.eval.rerun_diff import write_d2_manifest
+    from logpulse.common.config import LABELLED
+    from logpulse.detect.block_predict import run_block_prediction
+    unit_type = json.loads((artifacts(ds) / "chunking.json").read_text())["unit_type"]
+    extra = []
+    if ds in LABELLED and unit_type == "window":
+        extra.append(lambda d: run_prediction(d, "major"))         # target 1: major failures only
+    if unit_type == "session":
+        extra.append(run_block_prediction)                         # target 2: block fails, from its first events
+    for step in [build_grid, build_incidents, build_edges, build_hawkes, run_prediction, *extra, build_graph]:
+        step(ds)
+    write_d2_manifest(ds)
+
+
 def cmd_analyse(ds, a):
     from logpulse.agents.graph import run_agents
     run_agents(ds, no_llm=a.no_llm)
 
 
 def cmd_all(ds, a):
-    for step in [cmd_parse, cmd_profile, cmd_chunk, cmd_detect, cmd_evaluate, cmd_analyse]:
+    for step in [cmd_parse, cmd_profile, cmd_chunk, cmd_detect, cmd_evaluate, cmd_correlate, cmd_analyse]:
         step(ds, a)
 
 
 COMMANDS = {"download": cmd_download, "parse": cmd_parse, "profile": cmd_profile, "chunk": cmd_chunk,
             "parser-accuracy": cmd_parser_accuracy, "detect": cmd_detect, "evaluate": cmd_evaluate,
-            "analyse": cmd_analyse, "all": cmd_all}
+            "correlate": cmd_correlate, "analyse": cmd_analyse, "all": cmd_all}
 
 
 def main(argv=None):

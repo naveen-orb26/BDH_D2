@@ -50,8 +50,16 @@ def get_anomalies(dataset: str, top_k: int = 20, split: str | None = None, sever
     return an.head(top_k)
 
 
+def all_evidence(dataset: str) -> pd.DataFrame:
+    """Day 1 evidence + Day 2 evidence (evidence_d2.parquet, written by xai/graph.py)."""
+    parts = [pd.read_parquet(_p(dataset, "evidence.parquet"))]
+    if _p(dataset, "evidence_d2.parquet").exists():
+        parts.append(pd.read_parquet(_p(dataset, "evidence_d2.parquet")))
+    return pd.concat(parts, ignore_index=True)
+
+
 def get_evidence(dataset: str, evidence_id: str) -> dict | None:
-    ev = pd.read_parquet(_p(dataset, "evidence.parquet"))
+    ev = all_evidence(dataset)
     row = ev[ev["evidence_id"] == evidence_id]
     return None if row.empty else row.iloc[0].to_dict()
 
@@ -155,3 +163,128 @@ def test_layout(dataset: str, pattern: str, n: int = 2000) -> float:
     lines = sample_lines(dataset, n)
     rx = re.compile(pattern)
     return sum(1 for x in lines if rx.match(x)) / max(len(lines), 1)
+
+
+# ---- Day 2: Correlation agent tools (design v2 §4.1). Read-only. ----
+def _names(dataset: str) -> pd.Series:
+    return pd.read_parquet(_p(dataset, "templates.parquet"), columns=["template_id", "name"]).set_index("template_id")["name"]
+
+
+def _ev_id(dataset: str, ref: str) -> str | None:
+    ev = pd.read_parquet(_p(dataset, "evidence_d2.parquet"), columns=["evidence_id", "ref"])
+    row = ev[ev["ref"] == ref]
+    return None if row.empty else row["evidence_id"].iloc[0]
+
+
+def list_incidents(dataset: str, top_k: int = 20, split: str | None = None) -> pd.DataFrame:
+    """Biggest incidents first (n_anomalies, then High count). top_k <= 20."""
+    inc = pd.read_parquet(_p(dataset, "incidents.parquet"))
+    links = pd.read_parquet(_p(dataset, "incident_links.parquet"))
+    linked = set(links["src_incident"]) | set(links["dst_incident"])
+    inc["linked"] = inc["incident_id"].isin(linked)
+    if split:
+        inc = inc[inc["split"] == split]
+    inc = inc.sort_values(["n_anomalies", "n_high", "incident_id"], ascending=[False, False, True])
+    return inc.head(min(int(top_k), 20))
+
+
+def get_incident(dataset: str, incident_id: str) -> dict | None:
+    inc = pd.read_parquet(_p(dataset, "incidents.parquet"))
+    row = inc[inc["incident_id"] == incident_id]
+    if row.empty:
+        return None
+    r = row.iloc[0].to_dict()
+    names = _names(dataset)
+    r["event_types"] = [{"template_id": t, "name": names.get(t, "")} for t in r["top_event_types"]]
+    r["incident_evidence_id"] = _ev_id(dataset, f"incidents.parquet:incident_id={incident_id}")
+    return r
+
+
+def incident_chain(dataset: str, incident_id: str, depth: int = 3) -> list[dict]:
+    """Strongest link into and out of the incident, followed up to `depth` steps each way (time ordered)."""
+    links = pd.read_parquet(_p(dataset, "incident_links.parquet"))
+    if links.empty:
+        return []
+    back, fwd = [], []
+    cur = incident_id
+    for _ in range(depth):
+        l = links[links["dst_incident"] == cur].sort_values(["weight", "src_incident"], ascending=[False, True])
+        if l.empty:
+            break
+        back.insert(0, l.iloc[0].to_dict())
+        cur = l.iloc[0]["src_incident"]
+    cur = incident_id
+    for _ in range(depth):
+        l = links[links["src_incident"] == cur].sort_values(["weight", "dst_incident"], ascending=[False, True])
+        if l.empty:
+            break
+        fwd.append(l.iloc[0].to_dict())
+        cur = l.iloc[0]["dst_incident"]
+    names = _names(dataset)
+    out = []
+    for l in back + fwd:
+        l["via_cause_name"], l["via_effect_name"] = names.get(l["via_cause"], ""), names.get(l["via_effect"], "")
+        l["evidence_ids"] = list(l["evidence_ids"])
+        out.append(l)
+    return out
+
+
+def root_causes(dataset: str, incident_id: str) -> list[dict]:
+    rc = pd.read_parquet(_p(dataset, "rootcause.parquet"))
+    rc = rc[rc["incident_id"] == incident_id].sort_values("rank")
+    names = _names(dataset)
+    return [{**r, "name": names.get(r["template_id"], "")} for r in rc.to_dict("records")]
+
+
+def causal_edges(dataset: str, top_k: int = 10, confirmed_only: bool = True) -> list[dict]:
+    """Kept Granger edges, strongest first; with evidence ids."""
+    ed = pd.read_parquet(_p(dataset, "causal_edges.parquet"))
+    ed = ed[ed["kept"] & (ed["confirmed_on_test"] if confirmed_only else True)]
+    ed = ed.sort_values(["strength", "cause", "effect"], ascending=[False, True, True]).head(top_k)
+    out = []
+    for r in ed.to_dict("records"):
+        r["evidence_id"] = _ev_id(dataset, f"causal_edges.parquet:cause={r['cause']}:effect={r['effect']}")
+        r["pcmci_agrees"] = None if pd.isna(r["pcmci_agrees"]) else bool(r["pcmci_agrees"])
+        out.append(r)
+    return out
+
+
+def edge_evidence(dataset: str, cause: str, effect: str) -> list[str]:
+    ids = [_ev_id(dataset, f"causal_edges.parquet:cause={cause}:effect={effect}"),
+           _ev_id(dataset, f"hawkes_edges.parquet:cause={cause}:effect={effect}")]
+    return [i for i in ids if i]
+
+
+def correlation_summary(dataset: str) -> dict:
+    c = json.loads((artifacts(dataset) / "causal.json").read_text())
+    h = json.loads((artifacts(dataset) / "hawkes.json").read_text())
+    return {k: c[k] for k in ["grid_s", "fit_steps", "test_steps", "pairs_tested", "significant_full", "kept_stable",
+                              "kept_and_pcmci", "kept_and_test_confirmed", "pcmci"]} | {
+        "hawkes_half_life_s": h["half_life_s"], "hawkes_edges": h["kept_edges"]}
+
+
+# ---- Day 2: Skeptic Critic refutation tools (A1) ----
+def refute_edge(dataset: str, cause: str, effect: str) -> dict:
+    """Block-shuffle test + common-driver test + time order. passed = the claim survives all three."""
+    from logpulse.xai.causal import block_shuffle_test, common_driver_test
+    ed = pd.read_parquet(_p(dataset, "causal_edges.parquet"))
+    row = ed[(ed["cause"] == cause) & (ed["effect"] == effect)]
+    if row.empty:                                 # not a Granger pair (e.g. Hawkes-only): time order from Hawkes lag
+        return {"cause": cause, "effect": effect, "passed": True, "tests": [], "note": "not a tested Granger pair"}
+    sh = block_shuffle_test(dataset, cause, effect)
+    cd = common_driver_test(dataset, cause, effect)
+    order = {"test": "time_order", "lag_s": float(row["lag_s"].iloc[0]), "passed": float(row["lag_s"].iloc[0]) > 0}
+    return {"cause": cause, "effect": effect, "tests": [sh, cd, order],
+            "passed": sh["passed"] and cd["passed"] and order["passed"]}
+
+
+# ---- Day 2: Prediction agent tools ----
+def prediction_summary(dataset: str) -> dict:
+    return json.loads((artifacts(dataset) / "prediction.json").read_text())
+
+
+def risk_at(dataset: str, step: int | None = None) -> dict:
+    """Risk row at a step (default: the last step of the log)."""
+    r = pd.read_parquet(_p(dataset, "risk.parquet"))
+    row = r.iloc[-1] if step is None else r[r["step"] == step].iloc[0]
+    return {k: (v.item() if hasattr(v, "item") else v) for k, v in row.to_dict().items()}

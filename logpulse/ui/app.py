@@ -1,4 +1,4 @@
-"""LogPulse dashboard (Day 1). Read-only: Parquet through DuckDB, JSON outputs, agent traces.
+"""LogPulse dashboard (Day 1 + Day 2 Milestone 3a tabs in ui/day2.py). Read-only: Parquet through DuckDB, JSON outputs, agent traces.
 
     .venv\\Scripts\\streamlit run logpulse/ui/app.py --server.address 127.0.0.1
 """
@@ -20,6 +20,8 @@ import streamlit as st  # noqa: E402
 from logpulse.agents import tools  # noqa: E402
 from logpulse.common.config import DATASETS, LABELLED, RUNS_DIR, artifacts, processed  # noqa: E402
 from logpulse.ingest.store import query  # noqa: E402
+from logpulse.ui import day2  # noqa: E402
+from logpulse.ui import advisor_ui  # noqa: E402
 
 SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 SEV_COLOR = {"High": "#dc3c3d", "Medium": "#f18a59", "Low": "#fbb315"}
@@ -124,7 +126,7 @@ else:
     no_llm = st.sidebar.toggle("No LLM (rules path)", value=True)
     if st.sidebar.button("Run agents now"):
         from logpulse.agents.graph import run_agents
-        with st.spinner("Orchestrator → Parser → Log Analysis → Critic → Gate"):
+        with st.spinner("Orchestrator → Parser → Log Analysis → Correlation → Prediction → Critic/Skeptic → Gate"):
             run_agents(ds, no_llm=no_llm)
         st.cache_data.clear()
 st.sidebar.markdown("**Mode:** " + ("labelled (real labels)" if ds in LABELLED else
@@ -132,7 +134,8 @@ st.sidebar.markdown("**Mode:** " + ("labelled (real labels)" if ds in LABELLED e
 
 prof = load_json(p(ds, "profile.json"))
 has_detect = (processed(ds) / "anomalies.parquet").exists()
-tabs = st.tabs(["Profile", "Timeline", "Anomalies", "Findings (agents)", "Evaluation", "Agent trace", "Glossary"])
+tabs = st.tabs(["Profile", "Timeline", "Anomalies", "Findings (agents)", "Incidents & chains", "Causal graph",
+                "Risk & prediction", "Advisor", "Evaluation", "Agent trace", "Glossary"])
 
 # ---------------- Profile ----------------
 with tabs[0]:
@@ -283,20 +286,34 @@ with tabs[3]:
             st.markdown(f"- {f['text']}  \n  <small>evidence: {', '.join(f['evidence_ids'])}</small>",
                         unsafe_allow_html=True)
             all_ids += f["evidence_ids"]
+        all_ids += day2.findings_day2(ds, fnd)
         st.markdown("#### Affected components (evidence lines of the top anomalies)")
         st.dataframe(pd.DataFrame(fnd["affected_components"]), hide_index=True)
         st.markdown("#### Open an evidence ID")
         eid = st.selectbox("Evidence ID", sorted(set(all_ids)))
         if eid:
             e = tools.get_evidence(ds, eid)
-            st.write(f"**{e['kind']}**: {e['summary']}")
+            st.write(f"**{day2.kind_label(e['kind'])}**: {e['summary']}")
             st.code(e["ref"], language=None)
             if e["kind"] == "log_lines":
                 st.code("\n".join(f"{x['line_no']:>9}  {x['text']}" for x in tools.get_raw_lines(ds, eid)),
                         language=None)
 
-# ---------------- Evaluation ----------------
+# ---------------- Day 2 (Milestone 3a) ----------------
 with tabs[4]:
+    explain("Day 2")
+    day2.incidents_tab(ds)
+with tabs[5]:
+    explain("Day 2")
+    day2.causal_tab(ds)
+with tabs[6]:
+    explain("Day 2")
+    day2.risk_tab(ds)
+with tabs[7]:
+    advisor_ui.advisor_tab(ds)
+
+# ---------------- Evaluation ----------------
+with tabs[8]:
     ev = load_json(p(ds, "evaluation.json"))
     thr = load_json((artifacts(ds) / "thresholds.json").as_posix())
     if not ev:
@@ -323,7 +340,7 @@ with tabs[4]:
             st.dataframe(pd.DataFrame(thr).T, use_container_width=True)
 
 # ---------------- Trace ----------------
-with tabs[5]:
+with tabs[9]:
     tp = RUNS_DIR / f"{ds}_latest.jsonl"
     if not tp.exists():
         st.warning("No agent run yet.")
@@ -337,7 +354,7 @@ with tabs[5]:
                      hide_index=True, use_container_width=True)
 
 # ---------------- Glossary ----------------
-with tabs[6]:
+with tabs[10]:
     st.caption("Source: docs/PROJECT-CONTEXT.md section 13 (edit it there).")
     for title, body in glossary().items():
         st.markdown(f"### {title}\n\n{body}")

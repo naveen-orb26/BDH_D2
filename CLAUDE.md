@@ -1,4 +1,8 @@
-# CLAUDE.md – LogPulse
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+# LogPulse
 
 You are helping a team at the Bosch BGSW AI Hackathon (7–8 Dec 2026).
 **Read `docs/PROJECT-CONTEXT.md` first.** It is the source of truth: problem, architecture, datasets, evaluation rules, plan.
@@ -20,26 +24,56 @@ Multi-agent log intelligence (**not multimodal**). Principle: **agents decide, t
 Pipeline per dataset:
 `raw file → adapter (split header/message) → Drain3 templates → events.parquet → chunk (session or time window) → count table → baseline + detectors (+ LightGBM if labelled) → anomalies + evidence + SHAP + counterfactual → agents → findings`
 
+## Commands (Windows, Python 3.11, venv in `.venv`)
+Always use the venv executables; there is no lint/format config.
+```powershell
+.venv\Scripts\pip install -r requirements.txt                      # setup (copy .env.example to .env first)
+.venv\Scripts\python -m logpulse.cli all --dataset openssh          # parse -> profile -> chunk -> detect -> evaluate -> correlate -> analyse
+.venv\Scripts\python -m logpulse.cli correlate --dataset openssh    # Day 2 tools: grid, incidents, causal, Hawkes, prediction, graph
+.venv\Scripts\python -m logpulse.cli <download|parse|profile|chunk|parser-accuracy|detect|evaluate|correlate|analyse> --dataset <name|all>
+.venv\Scripts\python -m logpulse.cli parse --dataset proxifier --sample   # LogHub 2k sample only
+.venv\Scripts\python -m logpulse.cli analyse --dataset bgl --no-llm       # agents only (seconds), forced rules path
+.venv\Scripts\python -m logpulse.eval.report                         # results table for PROJECT-CONTEXT §9
+.venv\Scripts\python -m logpulse.eval.rerun_diff --dataset openssh   # after running detect twice: must print "identical"
+.venv\Scripts\streamlit run logpulse/ui/app.py                       # dashboard on 127.0.0.1:8501 (preview config: "logpulse-ui" in .claude/launch.json)
+```
+Tests (`tests/test_agents.py`, `tests/test_day2.py`) read `artifacts/openssh/facts.json`, so run `correlate` and `analyse --dataset openssh` first (pytest is not installed; each file also runs as a module):
+```powershell
+.venv\Scripts\python -m pytest tests -q
+.venv\Scripts\python -m pytest tests/test_agents.py::test_validator_rejects_invented_number -q
+.venv\Scripts\python -m tests.test_agents        # same checks without pytest; re-run `analyse` afterwards
+.venv\Scripts\python -m tests.test_day2          # Granger = statsmodels, Skeptic refutes a weak edge, UNSUPERVISED marking
+```
+`all` for every dataset takes ~20 min (mostly HDFS). Data comes from `download` or from a teammate's copied `data\` + `artifacts\`.
+
 ## Repo layout
 ```
 logpulse/
-  common/     schema.py (Pydantic + table columns), config.py (paths, seeds), ids.py (stable hashes)
-  ingest/     adapters/{hdfs,bgl,windows,healthapp,openssh,proxifier}.py, parser.py, store.py, profile.py
-  detect/     features.py, d1_new_event.py, d2_count_distance.py, d3_spike.py, d4_ngram.py,
-              d5_iforest.py, supervised.py, registry.py, run.py
-  xai/        shap_explain.py, counterfactual.py, (Day 2) causal.py
+  common/     schema.py (Pydantic + table columns), config.py (paths, seeds, DATASETS, LABELLED), ids.py (stable hashes)
+  ingest/     adapters/{hdfs,bgl,windows,healthapp,openssh,proxifier}.py, parser.py, store.py (DuckDB read side),
+              profile.py, download.py
+  detect/     features.py (units + counts), d1_new_event.py, d2_count_distance.py, d3_spike.py,
+              d5_iforest.py, supervised.py, registry.py, run.py        (d4_ngram was cut)
+  xai/        shap_explain.py, counterfactual.py, (Day 2) causal.py, timeline.py
   agents/     llm.py, state.py, tools.py, orchestrator.py, parser_agent.py, log_analysis.py,
               critic.py, gate.py, validator.py, graph.py
-  mcp/        server.py (Day 2)
+  mcp/        (Day 2) server.py — not written yet
   ui/         app.py
-  eval/       splits.py, evaluator.py, inject.py, parser_accuracy.py, rerun_diff.py
-  cli.py      python -m logpulse.cli <command> --dataset <name>
-data/raw/<dataset>/         raw downloads           (gitignored; on D:\)
-data/processed/<dataset>/   parquet outputs         (gitignored)
-artifacts/<dataset>/        drain3 state, thresholds, models, run manifests (gitignored)
-runs/                       agent traces (JSONL), SQLite checkpointer
+  eval/       splits.py, evaluator.py, inject.py, parser_accuracy.py, rerun_diff.py, report.py
+  cli.py      python -m logpulse.cli <command> --dataset <name|all>
+$LOGPULSE_DATA/raw/<dataset>/        raw logs            (default D:\bosch\data; set in .env)
+$LOGPULSE_DATA/processed/<dataset>/  parquet + profile.json + findings.json
+$LOGPULSE_DATA/samples/              LogHub 2k samples + ground-truth templates
+artifacts/<dataset>/        (repo root) drain3 state, thresholds, models, run manifest, facts.json (gitignored)
+runs/                       agent traces (JSONL), share-mode logs
 docs/PROJECT-CONTEXT.md
 ```
+
+## How the pieces connect
+- **Paths:** every module gets paths from `common/config.py` (`processed()`, `artifacts()`, `raw()`); never build paths elsewhere. Adding a dataset means adding it to `DATASETS` (and `LABELLED` if it has labels) plus an adapter.
+- **Detectors** are plain modules with `NAME`, `NEEDS_LABELS`, `DESCRIPTION`, `fit(X_train, ctx)` and `score(model, X, ctx)`. `detect/registry.py` is the only list agents may pick from; `detect/run.py` fits on train, picks thresholds on val, votes severity, writes anomalies/evidence/SHAP/counterfactuals and the run manifest.
+- **Agents:** `agents/graph.py` wires Orchestrator → Parser → Log Analysis → Critic (≤2 revise loops) → Gate. Log Analysis writes `artifacts/<ds>/facts.json` (the only source of numbers); Critic/`validator.py` check drafts against it; the Gate writes `findings.json` and falls back to a rules-only summary if any number or evidence ID is unsupported. Agents read data only through `agents/tools.py`.
+- **UI:** local Streamlit only (127.0.0.1), reads outputs read-only. No hosting or public sharing (team decision, 8 Dec); `share.ps1` is unused.
 
 ## Data contracts (in `logpulse/common/schema.py`; frozen in Phase 0)
 `data/processed/<dataset>/`
@@ -68,7 +102,7 @@ Tools return an `AnomalyReport` (Pydantic): anomaly + evidence + shap_top_k + co
 12. Real results go into PROJECT-CONTEXT §9 with how they were measured.
 
 ## Phases
-Mark `[x]` as items finish. **Current phase: Day 1 done (Phases 0–2); waiting for "go to Day 2".**
+Mark `[x]` as items finish. **Current phase: Day 2, Phase 4 (Milestone 3b) built; Phase 5 (end-to-end demo) next.**
 
 ### Phase 0 – Setup 
 - [x] Repo skeleton as above; `requirements.txt` (pandas, pyarrow, duckdb, drain3, scikit-learn, lightgbm, shap, langgraph, langchain-core, streamlit, plotly, pydantic, python-dotenv); `.env.example`; `.gitignore`
@@ -101,24 +135,27 @@ Mark `[x]` as items finish. **Current phase: Day 1 done (Phases 0–2); waiting 
 ## Day 2 starts here. Only begin when the team says "go to Day 2".
 Before starting: re-read PROJECT-CONTEXT §0, §9 and §10 (what actually works and what was cut on Day 1) and fix any Day 1 Must item that is still broken first.
 
-### Phase 3 – Milestone 3a: Correlation + Prediction agents 
-- [ ] Event timeline per dataset: anomalies + top event types ordered in time (`xai/timeline.py`)
-- [ ] Causal tool (`xai/causal.py`): Granger tests between frequent event types (≥20 occurrences) per dataset; PCMCI (tigramite) if time allows; output edges (cause, effect, lag, strength, method) + root-cause candidates (out-degree weighted by how early the event appears)
-- [ ] **Correlation agent** (ReAct): picks which anomalies to link, calls the timeline + causal tools, writes the event chain with evidence IDs. Rule: a link needs time order + shared component + a significant lagged test
-- [ ] Prediction tool (`detect/predict.py`): LightGBM on window features at time t → label "anomaly in the next N windows" (HDFS: next sessions; BGL: next windows), horizon picked from {15, 30, 60} min; SHAP on top; lead time = minutes between first warning and labelled burst
-- [ ] Unlabelled datasets: risk score = trend of the anomaly score + precursor event types seen before past flags (marked "unsupervised risk")
-- [ ] **Prediction agent** (tool use): picks the horizon, calls the tool, explains the risk; High/Medium/Low from probability thresholds chosen on validation
-- [ ] Both agents' output goes through the Critic and the code gate
-- [ ] UI: causal graph view, risk per dataset, lead-time numbers
-**Done when:** BGL and HDFS each show an event chain, a risk score with lead time, and the metrics beside them; the 4 unlabelled datasets show an unsupervised risk score (marked as such).
+### Phase 3 – Milestone 3a: Correlation + Prediction agents (design v2, PROJECT-CONTEXT §4.1)
+- [x] C1 Incidents (`xai/incidents.py`) + event timeline (`xai/timeline.py`)
+- [x] C2 Stable causal edges (`xai/causal.py`): Granger + BH-FDR, 50 block bootstraps (keep ≥70%), PCMCI second opinion, test-split gain
+- [x] C3 Hawkes excitation (`xai/hawkes.py`); C4 PageRank root cause (`xai/rootcause.py`)
+- [x] A2 Knowledge graph (`xai/graph.py`): graph_nodes / graph_edges parquet per dataset
+- [x] P1 Hazard model (`detect/predict.py`) + SHAP; P2 walk-forward + PSI drift; P3 conformal alarm levels (High 1% / Medium 5% FAR)
+- [x] P4 Precursor signatures + CUSUM (`detect/precursors.py`) → unsupervised risk for the 4 unlabelled sets (marked)
+- [x] E1 Episode-level early-warning scoring vs persistence + chance baselines (`eval/early_warning.py`)
+- [x] **Correlation agent** + **Prediction agent** (rules path first); A1 Skeptic Critic refutation tools; everything through the code gate
+- [x] Extra targets (team, 8 Dec): BGL major failures (≥3 steps) and HDFS block failure from its first N events (`detect/block_predict.py`)
+- [x] UI: incidents, causal graph, risk + lead time + baselines, drift
+**Done when:** BGL and HDFS each show an incident chain with root-cause ranking, a risk score with lead time and metrics beside baselines; the 4 unlabelled datasets show an unsupervised risk score (marked as such); rerun diff = 0.
 
 ### Phase 4 – Milestone 3b: Advisor agent + MCP 
-- [ ] `knowledge/runbooks/*.md`: one file per pattern we actually found (e.g. SSH brute force, BGL hardware/kernel errors, HDFS block failures), each with actions, expected impact, confidence notes
-- [ ] BM25 runbook search tool; withhold the answer when the evidence is weak
-- [ ] **Advisor agent** (ReAct + RAG): answers "Why is X happening?", "What should I do?", "Which system is most at risk?" using read tools + runbooks; returns actions with confidence + expected impact + evidence IDs
-- [ ] LangGraph `interrupt`: actions are proposals and wait for human approval in the UI; nothing executes
-- [ ] MCP server (`mcp/server.py`) exposing the same tools (`profile`, `detect`, `get_evidence`, `explain`, `causal_graph`, `predict`, `search_runbooks`), each taking `dataset`; agents switch to calling it
-- [ ] UI: chat panel to the Orchestrator; approve/reject buttons for actions
+- [x] `knowledge/runbooks/*.md`: one file per pattern we actually found (e.g. SSH brute force, BGL hardware/kernel errors, HDFS block failures), each with actions, expected impact, confidence notes
+- [x] BM25 runbook search tool; withhold the answer when the evidence is weak
+- [x] **Advisor agent** (Gemini ReAct + rules fallback, `agents/advisor.py`) (ReAct + RAG): answers "Why is X happening?", "What should I do?", "Which system is most at risk?" using read tools + runbooks; returns actions with confidence + expected impact + evidence IDs
+- [ ] *3b phase A (done 8 Dec): runbooks, own BM25 + trigger-event match with abstain, Advisor rules path (`agents/advisor.py`, `agents/runbooks.py`), Advisor tab with chat + approve/reject recorded in `runs/approvals.jsonl`. Phase B: interrupt + SQLite checkpointer, MCP server, counterfactual expected impact, LLM ReAct, advisor eval.*
+- [x] LangGraph `interrupt`: actions are proposals and wait for human approval in the UI; nothing executes
+- [x] MCP server (`mcp/server.py`) exposing the same tools (`profile`, `detect`, `get_evidence`, `explain`, `causal_graph`, `predict`, `search_runbooks`), each taking `dataset`; agents switch to calling it
+- [x] UI: chat panel to the Orchestrator; approve/reject buttons for actions
 **Done when:** a typed question gets a grounded answer with clickable evidence IDs, and proposed actions wait for approval.
 
 ### Phase 5 – End-to-end demo + pitch 
