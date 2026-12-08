@@ -1,6 +1,6 @@
 """Critic agent (reflection) + Skeptic (Day 2, design v2 A1). Checks each finding against the evidence:
 - every number exists in the facts, every evidence / anomaly / incident ID exists (validator)
-- no overclaiming words ("causes", "proves", "definitely", "will fail")
+- no overclaiming words ("causes", "proves", "definitely", "will fail", "due to", "because of")
 - the severity named in the text matches the anomaly; spot check: recompute the unit's line count
 - Skeptic (event chains): every claimed edge cause -> effect must survive refutation tools: a block-shuffle test
   (the real edge beats 95% of shuffled copies), a common-driver test (it survives when the strongest other predictor
@@ -19,7 +19,7 @@ from logpulse.agents.state import AgentState, event
 from logpulse.agents.validator import FactIndex
 from logpulse.common.config import LABELLED, processed
 
-OVERCLAIM = re.compile(r"\b(causes?|caused|proves?|proven|definitely|certainly|will fail|guarantee\w*)\b", re.I)
+OVERCLAIM = re.compile(r"\b(causes?|caused|proves?|proven|definitely|certainly|will fail|guarantee\w*|due to|because of)\b", re.I)
 NEGATED = re.compile(r"\b(do|does|did) not (prove|cause)\b", re.I)    # "they do not prove a cause" is the honest caveat
 MAX_REFUTATIONS = 12
 SECTIONS = ["top_anomalies", "early_signals", "event_chains", "risk"]

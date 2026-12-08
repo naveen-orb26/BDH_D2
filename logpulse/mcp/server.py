@@ -3,13 +3,18 @@
 Read-only: `detect` returns the stored anomalies; it never re-runs the pipeline (single-writer rule).
 Run:  .venv\\Scripts\\python -m logpulse.mcp.server"""
 import contextlib
+import inspect
 import json
+import os
 import sys
+import time
 
 from mcp.server import MCPServer
 
 from logpulse.agents import tools as T
-from logpulse.common.config import DATASETS
+from logpulse.common.config import DATASETS, RUNS_DIR
+
+CALL_LOG = RUNS_DIR / "mcp_calls.jsonl"     # one line per tool call; the dashboard's MCP tab reads it
 
 server = MCPServer("logpulse", instructions="Log intelligence tools. Every tool takes dataset = one of "
                    + ", ".join(DATASETS) + ". Links between event types 'precede and predict'; they are not proof.")
@@ -17,8 +22,20 @@ server = MCPServer("logpulse", instructions="Log intelligence tools. Every tool 
 
 def _safe(fn, *a, **kw):
     """Plain JSON out; our code's prints go to stderr so they never corrupt the stdio protocol."""
-    with contextlib.redirect_stdout(sys.stderr):
-        return json.loads(json.dumps(fn(*a, **kw), default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
+    caller = inspect.stack()[1]
+    tool, ds, t0, ok = caller.function, caller.frame.f_locals.get("dataset"), time.time(), False
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            out = json.loads(json.dumps(fn(*a, **kw), default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
+        ok = True
+        return out
+    finally:
+        with contextlib.suppress(OSError):
+            RUNS_DIR.mkdir(exist_ok=True)
+            rec = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "server_pid": os.getpid(), "tool": tool,
+                   "dataset": ds, "ms": round(1000 * (time.time() - t0)), "ok": ok}
+            with CALL_LOG.open("a", encoding="utf-8") as f:
+                print(json.dumps(rec), file=f)
 
 
 def _check(dataset: str):
@@ -100,7 +117,10 @@ def search_runbooks(dataset: str, query: str, incident_id: str | None = None) ->
 
     def run():
         from logpulse.agents.runbooks import search_runbooks as srch
-        iid = incident_id or T.list_incidents(dataset, 1, split="test")["incident_id"].iloc[0]
+        top = T.list_incidents(dataset, 1, split="test")
+        if top.empty:                                  # e.g. Proxifier has no test incident: use the largest overall
+            top = T.list_incidents(dataset, 1)
+        iid = incident_id or top["incident_id"].iloc[0]
         inc = T.get_incident(dataset, iid)
         types = list(inc["top_event_types"]) + [r["template_id"] for r in T.root_causes(dataset, iid)[:5]]
         names = " ".join(e["name"] or "" for e in inc["event_types"])
