@@ -135,6 +135,7 @@
   <a href="#run">How to run</a>
   <a href="#map">Folder map</a>
   <a href="#glossary">Glossary</a>
+  <a href="#checkpoints">Checkpoints</a>
 </div></nav>
 
 <main class="wrap">
@@ -535,6 +536,96 @@
     <div><b>MCP</b>Model Context Protocol: a standard plug so any AI assistant can call our tools.</div>
     <div><b>UNSUPERVISED / SYNTHETIC</b>Results on systems without labels: based on our own flags or on injected test anomalies.</div>
   </div>
+</section>
+
+<!-- ================= CHECKPOINTS ================= -->
+<section id="checkpoints">
+  <h2><span class="num">15</span>Checkpoint table – the Bosch brief, item by item</h2>
+  <p class="sub">Every item from the problem statement, Day 1, Day 2, milestones, checkpoints, stretch goals and
+    deliverables, with what we built for it and where to see it. Where an item asks for data our logs do not contain,
+    we say so.</p>
+
+  <h3>Problem statement – what a team's solution should do</h3>
+  <div class="card"><table>
+    <tr><th>Item</th><th>What we built</th><th>Where to see it</th></tr>
+    <tr><td class="k">1 · Understand logs</td><td>Adapters + Drain3 event types + profile for 6 systems</td><td>Profile · Timeline</td></tr>
+    <tr><td class="k">2 · Detect anomalies</td><td>D1/D2/D3/D5 + LightGBM, vote → High/Medium/Low, evidence lines</td><td>Anomalies · Evaluation</td></tr>
+    <tr><td class="k">3 · Correlate events</td><td>Incidents, stable Granger links, Hawkes, origin candidates, event chains, Skeptic</td><td>Incidents &amp; chains · Causal graph</td></tr>
+    <tr><td class="k">4 · Predict failures</td><td>Hazard model 15/30/60 min, alarms, lead time, time to failure, HDFS block prediction</td><td>Risk &amp; prediction</td></tr>
+    <tr><td class="k">5 · Recommend actions</td><td>Advisor with runbooks, confidence, measured impact, human approval</td><td>Advisor</td></tr>
+  </table></div>
+
+  <h3>Day 1 – Build the system's eyes</h3>
+  <div class="card"><table>
+    <tr><th>Step / item</th><th>What we built</th><th>Where to see it</th></tr>
+    <tr><td class="k">1 · Ingest &amp; explore: load the dataset</td><td>Downloader for 6 LogHub logs; big files streamed in chunks (Windows: first 2M lines of 27 GB)</td><td><code>cli download</code> · Profile</td></tr>
+    <tr><td class="k">1 · Explore formats and schema</td><td>One adapter per format; fields, components, levels per dataset</td><td>Profile · §2</td></tr>
+    <tr><td class="k">1 · Sources, services, time range</td><td>Components, top components, time span, split boundaries</td><td>Profile</td></tr>
+    <tr><td class="k">2 · Clean and normalise (remove noise, unify fields)</td><td>Masking of numbers, IPs, hex, block IDs, host:port; one event schema for all 6</td><td>Profile · <span class="path">common/schema.py</span></td></tr>
+    <tr><td class="k">2 · Extract key attributes</td><td>Timestamp, component (service), level, message, event type; session ID for HDFS. Our logs have no separate error-code or resource field.</td><td>Profile · Anomalies (raw lines)</td></tr>
+    <tr><td class="k">2 · Queryable structured format</td><td>Parquet tables queried with DuckDB</td><td><span class="path">data/processed/&lt;ds&gt;/</span></td></tr>
+    <tr><td class="k">3 · Important events (errors, warnings, restarts, timeouts)</td><td>Rule categories per event type: error, warning, timeout, restart, auth, network, storage</td><td>Profile → Event categories</td></tr>
+    <tr><td class="k">3 · Baseline metrics</td><td>Per unit: volume, error rate, warning rate, new event types, vs the train baseline. Response time and CPU/memory are not in these logs.</td><td>Timeline · Anomalies</td></tr>
+    <tr><td class="k">3 · Visualise trends and patterns</td><td>Volume, error rate and top 5 event types over time</td><td>Timeline</td></tr>
+    <tr><td class="k">4 · Basic anomaly detection (threshold / statistical / ML)</td><td>Threshold: D1 new event · statistical: D3 robust z-score, D2 distance · ML: D5 Isolation Forest, LightGBM</td><td>Anomalies · Evaluation</td></tr>
+    <tr><td class="k">4 · Error spikes, response-time increase, resource anomalies</td><td>Error and volume spikes (D3), unusual event mix (D2). No response-time or resource metrics exist in these logs.</td><td>Anomalies</td></tr>
+    <tr><td class="k">4 · Early-warning signals with evidence (snippets, metrics, time window)</td><td>Every anomaly: raw log lines with line numbers, top event types vs baseline, time window; early-signal findings checked against chance</td><td>Anomalies · Findings (agents)</td></tr>
+    <tr><td class="k">5 · Summarise key findings</td><td>Log Analysis agent writes the findings; Critic + code gate check every number</td><td>Findings (agents)</td></tr>
+    <tr><td class="k">5 · Top anomalies and affected services/components</td><td>Top anomalies list and affected-components table</td><td>Findings (agents)</td></tr>
+    <tr><td class="k">5 · Insights to feed Day 2</td><td>facts.json, anomalies and evidence feed incidents, links and prediction</td><td>Incidents &amp; chains</td></tr>
+    <tr><td class="k">Milestone 1 · Load and explore the dataset</td><td>All 6 loaded, parsed and profiled</td><td>Profile</td></tr>
+    <tr><td class="k">Milestone 1 · Understand log format and structure</td><td>Adapter per format; parser accuracy 0.787–1.000 on LogHub's 2k samples</td><td>Profile</td></tr>
+    <tr><td class="k">Milestone 1 · Key services, events and metrics</td><td>Components, event types, levels, categories, baseline metrics</td><td>Profile · Timeline</td></tr>
+    <tr><td class="k">Milestone 2 · Build the Log Analysis Agent</td><td>LangGraph: Orchestrator → Parser → Log Analysis → Critic → code gate</td><td>Findings (agents) · Agent trace</td></tr>
+    <tr><td class="k">Milestone 2 · Unusual patterns and error spikes</td><td>4 detectors + vote; HDFS F1 0.890 unsupervised, BGL precision 0.988</td><td>Anomalies · Evaluation</td></tr>
+    <tr><td class="k">Milestone 2 · Early-warning signals with evidence</td><td>Early-signal findings with evidence IDs and a chance comparison</td><td>Findings (agents)</td></tr>
+    <tr><td class="k">Day 1 checkpoint · “Show us how you explored the logs, what key patterns you found, and what early signals indicate risk.”</td><td>Explored: profile + timeline per system · Patterns: event types, top anomalies, detector results · Early signals: findings with evidence, compared with chance</td><td>Profile → Timeline → Anomalies → Findings</td></tr>
+    <tr><td class="k">Day 1 expected outcome</td><td>Logs ingested → structured data → key metrics &amp; trends → early anomalies → findings &amp; evidence</td><td>Overview stages 1–2</td></tr>
+  </table></div>
+
+  <h3>Day 2 – Build the system's brain &amp; advisor</h3>
+  <div class="card"><table>
+    <tr><th>Step / item</th><th>What we built</th><th>Where to see it</th></tr>
+    <tr><td class="k">1 · Correlate related events across services and time</td><td>Incidents (close in time, similar event types); stable links between event types, also across components; event chains between incidents</td><td>Incidents &amp; chains · Causal graph</td></tr>
+    <tr><td class="k">1 · Enrich with context (service, environment, version, dependency)</td><td>Service (component) on every event type, link and graph node; dependencies as tested links in the knowledge graph. Our logs carry no environment or version field.</td><td>Causal graph (colour = component) · evidence graph</td></tr>
+    <tr><td class="k">1 · Build an event timeline</td><td>Time grid of event counts; incidents over time</td><td>Timeline · Incidents &amp; chains</td></tr>
+    <tr><td class="k">2 · ML / AI models to predict incidents or failures</td><td>LightGBM hazard model; HDFS block model; unsupervised precursor + CUSUM risk (marked)</td><td>Risk &amp; prediction</td></tr>
+    <tr><td class="k">2 · Identify risk patterns (error spike, saturation, latency)</td><td>Precursor signatures, SHAP per alarm, error-spike features. No saturation or latency metrics in these logs.</td><td>Risk &amp; prediction</td></tr>
+    <tr><td class="k">2 · Score and prioritise risks (High / Medium / Low)</td><td>Alarm levels at 1% / 5% false-alarm targets; risk now per system; health score per service</td><td>Overview · Risk &amp; prediction</td></tr>
+    <tr><td class="k">3 · Remediation recommendations</td><td>6 runbooks matched to incidents; withheld when evidence is weak</td><td>Advisor · Overview</td></tr>
+    <tr><td class="k">3 · Next best actions (restart, scale up, clear queue)</td><td>Concrete steps per runbook (e.g. drain nodes, re-replicate blocks, block source IPs)</td><td>Advisor</td></tr>
+    <tr><td class="k">3 · Confidence and impact (e.g. expected recovery time)</td><td>Confidence computed by code; expected impact measured by counterfactual. Recovery time is not in the logs, so we do not estimate it.</td><td>Advisor</td></tr>
+    <tr><td class="k">4 · AI Advisor Agent (LLM / rules / tools)</td><td>Gemini ReAct over 4 read tools, rules fallback, code gate</td><td>Advisor</td></tr>
+    <tr><td class="k">4 · Natural-language queries (“Why is CPU high?”, “What should I do?”)</td><td>Chat answers “Why is this happening?”, “What should I do?”, “Which system is most at risk?”. CPU is not logged in our datasets.</td><td>Advisor</td></tr>
+    <tr><td class="k">4 · Explain the root cause with evidence from logs, metrics, predictions</td><td>Origin candidates, event chain, evidence IDs that open raw lines, risk</td><td>Advisor · Incidents &amp; chains</td></tr>
+    <tr><td class="k">5 · Integrate all components into a unified workflow</td><td>One pipeline + one agent graph + one dashboard; <code>cli all</code></td><td>Overview</td></tr>
+    <tr><td class="k">5 · Demonstrate correlation, prediction and recommended actions</td><td>Overview story: five stages → incident → evidence graph → Advisor actions</td><td>Overview</td></tr>
+    <tr><td class="k">5 · Simple dashboard with insights (events, risk, actions)</td><td>Streamlit dashboard, 13 tabs, local</td><td>§9</td></tr>
+    <tr><td class="k">Milestone 3 · Correlation and Prediction agents</td><td>Correlation agent + Prediction agent in the LangGraph flow, Skeptic checks their claims</td><td>Findings (agents) · Agent trace</td></tr>
+    <tr><td class="k">Milestone 3 · Predict incidents or service failures</td><td>BGL lift 1.30 at 15 min; HDFS 24% of failing blocks flagged early</td><td>Risk &amp; prediction</td></tr>
+    <tr><td class="k">Milestone 3 · Actionable and explainable recommendations</td><td>Runbook actions with confidence, impact and evidence IDs; approve / reject</td><td>Advisor</td></tr>
+    <tr><td class="k">End-to-end · Show the complete multi-agent workflow</td><td>7 agents + code gate + approval pause</td><td>Agent trace · Advisor</td></tr>
+    <tr><td class="k">End-to-end · Detected anomalies, predicted incident and risk</td><td>System cards and five-stage row</td><td>Overview</td></tr>
+    <tr><td class="k">End-to-end · Explain evidence and recommended actions</td><td>Evidence graph + Advisor answer side by side</td><td>Overview · Advisor</td></tr>
+    <tr><td class="k">End-to-end · Simple and intuitive dashboard</td><td>Overview first, drill-down tabs, plain-word help boxes and glossary</td><td>Overview · Glossary</td></tr>
+    <tr><td class="k">Day 2 checkpoint · “Show the end-to-end working solution that correlates, predicts and recommends with clear evidence.”</td><td>Overview → Open a system → incident with evidence graph → Risk &amp; prediction (alarm replay) → Advisor (approve) → MCP live check</td><td>Overview → Incidents → Risk → Advisor</td></tr>
+    <tr><td class="k">Day 2 expected outcome</td><td>Event correlation → incident prediction → actionable recommendations → Advisor agent (NLP) → end-to-end demo</td><td>Overview stages 3–5</td></tr>
+  </table></div>
+
+  <h3>Stretch goals and expected deliverables</h3>
+  <div class="card"><table>
+    <tr><th>Item</th><th>What we built</th><th>Where to see it</th></tr>
+    <tr><td class="k">Stretch · Root cause analysis with evidence graph</td><td>Evidence graph per incident from the knowledge graph + PageRank origin candidates</td><td>Overview · Incidents &amp; chains</td></tr>
+    <tr><td class="k">Stretch · Trend forecasting (time to failure)</td><td>Time-to-failure bands from the hazard model, checked against what happened</td><td>Risk &amp; prediction</td></tr>
+    <tr><td class="k">Stretch · Natural-language query (“What's with your logs?”)</td><td>Advisor chat (Gemini + rules fallback)</td><td>Advisor</td></tr>
+    <tr><td class="k">Stretch · Interactive dashboard with service health &amp; risk</td><td>Health score per system and service, risk now, alarms</td><td>Overview</td></tr>
+    <tr><td class="k">Stretch · LLM / agentic frameworks (LangGraph / CrewAI)</td><td>LangGraph analysis graph + approval graph; Gemini; MCP server</td><td>Agent trace · Advisor · MCP</td></tr>
+    <tr><td class="k">Deliverable · Working prototype (Web or Docker)</td><td>Web dashboard running locally (127.0.0.1); no Docker image</td><td><code>streamlit run logpulse/ui/app.py</code></td></tr>
+    <tr><td class="k">Deliverable · Multi-agent implementation (at least 3–5 agents)</td><td>7 agents</td><td>§3</td></tr>
+    <tr><td class="k">Deliverable · Dashboard showing insights (events, predictions, risks)</td><td>Overview + 12 drill-down tabs</td><td>§9</td></tr>
+    <tr><td class="k">Deliverable · Prediction result with explanation (why &amp; what next)</td><td>Why: SHAP per alarm, precursors, evidence graph · what next: time to failure, Advisor actions</td><td>Risk &amp; prediction · Advisor</td></tr>
+    <tr><td class="k">Deliverable · Short presentation (≤ 5 minutes)</td><td>Pitch prepared by the team</td><td>–</td></tr>
+  </table></div>
 </section>
 
 <footer>
