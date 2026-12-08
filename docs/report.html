@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LogPulse – Project Report</title>
+<style>
+  :root{
+    --ink:#1d2433; --ink-2:#4a5468; --ink-3:#6b7489; --line:#e3e7ee; --bg:#f6f7fa; --card:#ffffff;
+    --accent:#1f5fbf; --accent-soft:#e8f0fc;
+    --ok:#1d7a46; --ok-soft:#e5f4ea; --warn:#9a6200; --warn-soft:#fdf2dc; --bad:#b42318; --bad-soft:#fdecea;
+    --ai:#7a4cc2; --ai-soft:#f1ebfb; --code:#0f8a6a; --code-soft:#e6f5f0;
+    --mono: ui-monospace, "Cascadia Code", "Consolas", "SFMono-Regular", Menlo, monospace;
+    --sans: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.6 var(--sans)}
+  a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
+  code,.path{font-family:var(--mono);font-size:.86em}
+  .path{background:#eef1f6;border:1px solid #dde2ea;border-radius:5px;padding:1px 6px;white-space:nowrap;color:#26324a}
+  .wrap{max-width:1100px;margin:0 auto;padding:0 28px}
+
+  header.hero{background:linear-gradient(120deg,#14213d 0%,#1f3a6e 100%);color:#fff;padding:44px 0 36px}
+  .hero .kicker{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:#9fb3d9;font-weight:600}
+  .hero h1{margin:6px 0 10px;font-size:34px;line-height:1.2;font-weight:700}
+  .hero p.lead{margin:0;max-width:800px;color:#d6deee;font-size:17px}
+  .motto{display:inline-block;margin-top:18px;background:#22345c;border:1px solid #34497a;border-radius:8px;
+         padding:10px 16px;font-size:16px;color:#fff}
+  .motto b{color:#ffd27a}
+  .meta{margin-top:16px;font-size:13px;color:#9fb3d9}
+
+  nav.toc{position:sticky;top:0;z-index:5;background:#ffffffee;backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+  nav.toc .wrap{display:flex;gap:4px;flex-wrap:wrap;padding-top:9px;padding-bottom:9px}
+  nav.toc a{font-size:13px;padding:4px 10px;border-radius:999px;color:var(--ink-2)}
+  nav.toc a:hover{background:var(--accent-soft);color:var(--accent);text-decoration:none}
+
+  section{padding:38px 0 8px;scroll-margin-top:60px}
+  h2{font-size:24px;margin:0 0 6px}
+  h2 .num{color:var(--ink-3);font-weight:500;margin-right:6px}
+  .sub{color:var(--ink-2);margin:0 0 18px;max-width:860px}
+  h3{font-size:17px;margin:22px 0 10px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin:14px 0}
+  .stage{border-top:5px solid var(--accent)}
+
+  .stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:6px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .stat .v{font-size:22px;font-weight:700}
+  .stat .l{font-size:13px;color:var(--ink-2)}
+
+  .flow{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+  .step{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 14px 12px;position:relative}
+  .step .q{font-weight:700;font-size:15.5px;margin-bottom:4px}
+  .step .a{font-size:13.8px;color:var(--ink-2)}
+  .step .n{position:absolute;top:-10px;left:12px;background:var(--ink);color:#fff;font-size:12px;font-weight:700;
+           border-radius:999px;width:22px;height:22px;display:grid;place-items:center}
+  .step .tab{margin-top:8px;font-size:12px;color:var(--accent)}
+
+  .simple{background:#f3f6fb;border-left:4px solid var(--accent);border-radius:0 10px 10px 0;padding:12px 16px;margin:14px 0;font-size:15.3px}
+  .simple b{color:var(--accent)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .files dl{margin:0} .files dt{margin-top:9px} .files dt:first-child{margin-top:0}
+  .files dd{margin:2px 0 0 0;color:var(--ink-2);font-size:14px}
+  .files .group{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-3);font-weight:700;margin:14px 0 6px}
+  .files .group:first-child{margin-top:0}
+
+  table{width:100%;border-collapse:collapse;font-size:14.2px}
+  th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+  th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);font-weight:700;background:#fafbfd}
+  td.k{width:26%;font-weight:600}
+  td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .badge{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:2px 8px;white-space:nowrap}
+  .done{background:var(--ok-soft);color:var(--ok)} .diff{background:var(--warn-soft);color:var(--warn)}
+  .new{background:var(--accent-soft);color:var(--accent)} .lab{background:var(--code-soft);color:var(--code)}
+  .unl{background:var(--warn-soft);color:var(--warn)} .ai{background:var(--ai-soft);color:var(--ai)}
+  .cd{background:var(--code-soft);color:var(--code)}
+
+  .nums{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .num-card{background:#fbfcfe;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .num-card .big{font-size:21px;font-weight:700}
+  .num-card .what{font-size:13.2px;color:var(--ink-2)}
+
+  .qa{border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:10px 0;background:#fff}
+  .qa .qq{font-weight:700} .qa .qq::before{content:"Q: ";color:var(--ink-3);font-weight:600}
+  .qa .aa{color:var(--ink-2);margin-top:4px} .qa .aa::before{content:"A: ";color:var(--ink-3);font-weight:600}
+  .note{background:var(--warn-soft);border:1px solid #f0dcae;border-radius:10px;padding:12px 16px;font-size:14.5px;margin:14px 0}
+  .note b{color:var(--warn)}
+
+  pre.tree{background:#14213d;color:#dfe6f5;border-radius:12px;padding:18px 20px;font:13.2px/1.55 var(--mono);overflow:auto;margin:0}
+  pre.tree .d{color:#ffd27a} pre.tree .c{color:#8fa3c8} pre.tree .f{color:#86b6ff} pre.tree .x{color:#6fe0bf}
+  pre.cmd{background:#0f172a;color:#e2e8f0;border-radius:10px;padding:14px 16px;font:13.2px/1.6 var(--mono);overflow:auto}
+  pre.cmd .c{color:#7f8ea8}
+  .gloss{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+  .gloss div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:14.2px}
+  .gloss b{display:block;font-size:14.5px;margin-bottom:2px}
+  footer{color:var(--ink-3);font-size:13px;padding:34px 0 50px;border-top:1px solid var(--line);margin-top:40px}
+
+  @media (max-width:900px){
+    .flow,.stats{grid-template-columns:1fr 1fr} .two,.nums,.gloss{grid-template-columns:1fr}
+  }
+  @media print{
+    nav.toc{display:none} body{background:#fff} .card,.stat,.step,.num-card{break-inside:avoid}
+    header.hero{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="kicker">Team LogPulse · Bosch BGSW AI Hackathon 2026 · Project report</div>
+    <h1>LogPulse – predictive incident intelligence from system logs</h1>
+    <p class="lead">A multi-agent system that understands six real system logs, detects what is abnormal, links related
+      events, predicts failures before they happen and recommends actions – every step with evidence, and a human
+      approving every action.</p>
+    <div class="motto">“<b>Agents decide, tools compute, code gates.</b>” &nbsp;The AI chooses and writes; plain Python
+      computes every number; a code check rejects any number or ID the tools did not produce.</div>
+    <div class="meta">8 Dec 2026 · Milestones 1–3 and all stretch goals complete · numbers measured on the test period
+      (last 20% of time) · rerun gives identical results on all 6 datasets</div>
+  </div>
+</header>
+
+<nav class="toc"><div class="wrap">
+  <a href="#summary">Summary</a>
+  <a href="#data">Datasets</a>
+  <a href="#arch">Architecture &amp; agents</a>
+  <a href="#understand">Understand &amp; detect</a>
+  <a href="#correlate">Correlate</a>
+  <a href="#predict">Predict</a>
+  <a href="#recommend">Recommend</a>
+  <a href="#extended">Extended goals</a>
+  <a href="#dashboard">Dashboard</a>
+  <a href="#results">Results</a>
+  <a href="#scope">Scope &amp; limits</a>
+  <a href="#run">How to run</a>
+  <a href="#map">Folder map</a>
+  <a href="#glossary">Glossary</a>
+</div></nav>
+
+<main class="wrap">
+
+<!-- ================= SUMMARY ================= -->
+<section id="summary">
+  <div class="stats">
+    <div class="stat"><div class="v">6</div><div class="l">real system logs (2 with labels, 4 without)</div></div>
+    <div class="stat"><div class="v">7</div><div class="l">agents in LangGraph, plus a code gate and human approval</div></div>
+    <div class="stat"><div class="v">5 / 5</div><div class="l">stages of the Bosch flow built end to end</div></div>
+    <div class="stat"><div class="v">4 / 4</div><div class="l">stretch goals done, plus MCP and health scores</div></div>
+    <div class="stat"><div class="v">0</div><div class="l">differences when we rerun everything</div></div>
+  </div>
+
+  <h2 style="margin-top:30px"><span class="num">1</span>What LogPulse does – the five questions</h2>
+  <p class="sub">The Bosch brief asks for a flow from understanding logs to recommending actions. We built it as five
+    questions an operator asks when something goes wrong. Each has its own place in the dashboard.</p>
+  <div class="flow">
+    <div class="step"><span class="n">1</span><div class="q">What is in the logs?</div>
+      <div class="a">Each log is parsed into time, component, level and an <b>event type</b>; we profile volume, errors and trends.</div>
+      <div class="tab">Profile · Timeline</div></div>
+    <div class="step"><span class="n">2</span><div class="q">What is abnormal?</div>
+      <div class="a">Four detectors flag unusual windows (<b>anomalies</b>), each with the raw log lines as evidence.</div>
+      <div class="tab">Anomalies · Evaluation</div></div>
+    <div class="step"><span class="n">3</span><div class="q">What belongs together, and what led to what?</div>
+      <div class="a">Anomalies become <b>incidents</b>; tested links show which event types precede and predict others.</div>
+      <div class="tab">Incidents &amp; chains · Causal graph</div></div>
+    <div class="step"><span class="n">4</span><div class="q">What happens next?</div>
+      <div class="a">A <b>risk score</b> per time step (High / Medium / Low alarms), lead time and time-to-failure, next to baselines.</div>
+      <div class="tab">Risk &amp; prediction</div></div>
+    <div class="step"><span class="n">5</span><div class="q">What should we do?</div>
+      <div class="a">The <b>Advisor</b> answers questions and proposes runbook actions with confidence and impact. A human approves.</div>
+      <div class="tab">Advisor · MCP</div></div>
+  </div>
+</section>
+
+<!-- ================= DATASETS ================= -->
+<section id="data">
+  <h2><span class="num">2</span>The datasets we picked</h2>
+  <p class="sub">One log from each of the six LogHub system types, so LogPulse is tested on very different systems. HDFS
+    and BGL have real labels, so we can measure accuracy honestly; the other four show how we work without labels.</p>
+  <div class="card">
+  <table>
+    <tr><th>Dataset</th><th>System</th><th class="n">Lines</th><th class="n">Span</th><th class="n">Event types</th><th>Labels</th><th>Unit we analyse</th></tr>
+    <tr><td><b>HDFS</b></td><td>Hadoop distributed file system</td><td class="n">11.18 M</td><td class="n">1.6 days</td><td class="n">46</td><td><span class="badge lab">real</span> 2.9% of 575,061 blocks fail</td><td>one data block</td></tr>
+    <tr><td><b>BGL</b></td><td>BlueGene/L supercomputer</td><td class="n">4.75 M</td><td class="n">215 days</td><td class="n">412</td><td><span class="badge lab">real</span> 7.3% of lines anomalous</td><td>5-minute window</td></tr>
+    <tr><td><b>Windows</b></td><td>Windows CBS (update servicing)</td><td class="n">2.00 M</td><td class="n">27 days</td><td class="n">1,061</td><td><span class="badge unl">none</span></td><td>5-second window</td></tr>
+    <tr><td><b>HealthApp</b></td><td>Android health app</td><td class="n">253 k</td><td class="n">10.5 days</td><td class="n">194</td><td><span class="badge unl">none</span></td><td>10-minute window</td></tr>
+    <tr><td><b>OpenSSH</b></td><td>SSH server</td><td class="n">655 k</td><td class="n">28 days</td><td class="n">49</td><td><span class="badge unl">none</span> + our pseudo-labels</td><td>10-minute window</td></tr>
+    <tr><td><b>Proxifier</b></td><td>Proxy client</td><td class="n">21 k</td><td class="n">96 days</td><td class="n">12</td><td><span class="badge unl">none</span></td><td>5-second window</td></tr>
+  </table>
+  <p style="margin:12px 0 0;font-size:14px;color:var(--ink-2)">Windows = the first 2 million lines of a 27 GB file, read as a
+    stream. Every dataset has its own bundle of settings, parser state, thresholds and models in
+    <span class="path">artifacts/&lt;dataset&gt;/</span>; datasets are never mixed. Time split: first 60% train, next 20%
+    validation, last 20% test – we never tune on test.</p>
+  </div>
+</section>
+
+<!-- ================= ARCHITECTURE ================= -->
+<section id="arch">
+  <h2><span class="num">3</span>Architecture and agents</h2>
+  <p class="sub">Two layers: a deterministic pipeline that computes everything, and agents that decide what to look at
+    and write the findings. A code gate sits between the agents and anything a person sees. The full diagram is in
+    <span class="path">docs/architecture.html</span>.</p>
+  <div class="card">
+  <table>
+    <tr><th>#</th><th>Agent</th><th>What it decides / does</th><th>Uses Gemini?</th><th>Code</th></tr>
+    <tr><td>1</td><td><b>Orchestrator</b></td><td>Plans the steps for a dataset and checks their order.</td><td><span class="badge ai">yes</span></td><td><span class="path">agents/orchestrator.py</span></td></tr>
+    <tr><td>2</td><td><b>Parser</b></td><td>Checks the parse rate (≥ 99%) and names event types.</td><td><span class="badge ai">yes</span></td><td><span class="path">agents/parser_agent.py</span></td></tr>
+    <tr><td>3</td><td><b>Log Analysis</b></td><td>Picks the top anomalies and early signals; writes the facts file.</td><td><span class="badge ai">yes</span></td><td><span class="path">agents/log_analysis.py</span></td></tr>
+    <tr><td>4</td><td><b>Correlation</b></td><td>Picks incidents worth linking; writes event chains.</td><td><span class="badge ai">yes</span></td><td><span class="path">agents/correlation.py</span></td></tr>
+    <tr><td>5</td><td><b>Prediction</b></td><td>Chooses the horizon and summarises risk against baselines.</td><td><span class="badge ai">yes</span></td><td><span class="path">agents/prediction_agent.py</span></td></tr>
+    <tr><td>6</td><td><b>Critic / Skeptic</b></td><td>Checks every number and ID; tries to refute every claimed link (≤ 2 revise rounds).</td><td><span class="badge cd">code only</span></td><td><span class="path">agents/critic.py</span></td></tr>
+    <tr><td>7</td><td><b>Advisor</b></td><td>Answers questions, matches runbooks, proposes actions; pauses for approval.</td><td><span class="badge ai">yes</span></td><td><span class="path">agents/advisor.py</span> · <span class="path">approval.py</span></td></tr>
+    <tr><td>–</td><td><b>Code gate</b></td><td>Writes <span class="path">findings.json</span>, or the rules-only version if any number or ID is unsupported.</td><td><span class="badge cd">code only</span></td><td><span class="path">agents/gate.py</span></td></tr>
+  </table>
+  </div>
+  <div class="simple"><b>Gemini</b> (<code>gemini-3.5-flash-lite</code>) is created in one place, <span class="path">agents/llm.py</span>.
+    Every call has a timeout and IPs/hostnames are masked first. If there is no key, the call is slow or the quota is
+    used up, every agent runs its <b>rules path</b> and the system keeps working. Changing the model is one line in
+    <span class="path">.env</span>; the same key works for every Gemini model.</div>
+</section>
+
+<!-- ================= UNDERSTAND & DETECT ================= -->
+<section id="understand">
+  <div class="card stage">
+  <h2><span class="num">4</span>Understand and detect (Day 1)</h2>
+  <div class="simple"><b>In short:</b> each log line is split into its parts and reduced to an event type; lines are grouped
+    into units (a block or a time window) and counted. Four simple detectors compare each unit with normal. Every flag
+    links back to the exact raw lines.</div>
+  <div class="two">
+    <div class="files">
+      <div class="group">How</div>
+      <dl>
+        <dt>Adapters</dt><dd>One per dataset: header regex → time, component, level, message. Parse rate ≥ 99.8%.</dd>
+        <dt>Drain3 templates</dt><dd>Learnt on the first 60%, then frozen; new types after the freeze get IDs like <code>N85</code>.</dd>
+        <dt>D1 · new event</dt><dd>A message type never seen in training.</dd>
+        <dt>D2 · unusual mix</dt><dd>The mix of event types is far from normal.</dd>
+        <dt>D3 · spike</dt><dd>Volume or error count far above the usual level (robust z-score).</dd>
+        <dt>D5 · Isolation Forest</dt><dd>Units unusual in many small ways; SHAP explains which event types.</dd>
+        <dt>LightGBM (HDFS, BGL)</dt><dd>Supervised comparison using the real labels.</dd>
+        <dt>Vote → severity</dt><dd>≥ 2 detectors or an error spike = High.</dd>
+      </dl>
+    </div>
+    <div class="files">
+      <div class="group">Code</div>
+      <dl>
+        <dt><span class="path">logpulse/ingest/</span></dt><dd>adapters, parser, profile, download.</dd>
+        <dt><span class="path">logpulse/detect/</span></dt><dd>features, d1/d2/d3/d5, supervised, registry, run.</dd>
+        <dt><span class="path">logpulse/xai/</span></dt><dd>shap_explain, counterfactual.</dd>
+        <dt><span class="path">logpulse/eval/</span></dt><dd>evaluator, inject (synthetic anomalies), parser_accuracy, rerun_diff.</dd>
+      </dl>
+      <div class="group">Outputs</div>
+      <dl>
+        <dt><span class="path">events · templates · units · counts · anomalies · evidence</span> (.parquet)</dt><dd>per dataset in <span class="path">data/processed/&lt;ds&gt;/</span></dd>
+        <dt><span class="path">profile.json · evaluation.json · findings.json</span></dt><dd>profile, metrics, agent findings.</dd>
+      </dl>
+    </div>
+  </div>
+  <h3>Key results</h3>
+  <div class="nums">
+    <div class="num-card"><div class="big">F1 0.890</div><div class="what">HDFS, unsupervised D2 (no labels used). LightGBM with labels: 0.992.</div></div>
+    <div class="num-card"><div class="big">P 0.988</div><div class="what">BGL, Isolation Forest: almost every flag is real (recall 0.338). BGL drifts over 7 months.</div></div>
+    <div class="num-card"><div class="big">100%</div><div class="what">Injected unseen-event anomalies caught on all four unlabelled sets (SYNTHETIC).</div></div>
+  </div>
+  <p style="font-size:14px;color:var(--ink-2);margin-top:12px">Parser grouping accuracy on LogHub's 2k samples: HDFS 0.998,
+    BGL 0.969, Windows 0.993, HealthApp 0.900, OpenSSH 0.787, Proxifier 1.000.</p>
+  </div>
+</section>
+
+<!-- ================= CORRELATE ================= -->
+<section id="correlate">
+  <div class="card stage">
+  <h2><span class="num">5</span>Correlate – what belongs together and what led to what</h2>
+  <div class="simple"><b>In short:</b> anomalies close in time with similar event types become one <b>incident</b>. We count
+    every event type per time step and test, for every pair, whether one regularly comes <i>before</i> the other and helps
+    predict it. Only links that survive repeated testing are kept, and a Skeptic agent tries to break them.</div>
+  <table>
+    <tr><th>Method</th><th>Question it answers</th><th>How we keep it honest</th></tr>
+    <tr><td class="k">Incidents</td><td>Which anomalies are one problem?</td><td>Gap ≤ 30 min and overlapping event types (HDFS: same failure signature).</td></tr>
+    <tr><td class="k">Granger test (lags 1–3)</td><td>Does A's recent past predict B better than B's own past and total volume?</td><td>380 pairs → false-discovery correction (5%); kept only if significant in ≥ 70% of 50 bootstrap re-samples.</td></tr>
+    <tr><td class="k">PCMCI</td><td>Could a third event explain both A and B?</td><td>Second opinion, shown per link.</td></tr>
+    <tr><td class="k">Test-period check</td><td>Does the link still help on unseen data?</td><td>Prediction gain measured on the last 20%.</td></tr>
+    <tr><td class="k">Hawkes excitation</td><td>Does one A make extra B's happen soon after?</td><td>Splits each type into background, self-bursts and triggered by others.</td></tr>
+    <tr><td class="k">PageRank origin candidates</td><td>Where did this incident most likely start?</td><td>Walks the links backwards from the incident. We say “origin candidate”, never “root cause”.</td></tr>
+    <tr><td class="k">Skeptic</td><td>Can the link be broken?</td><td>Block-shuffle, common-driver and time-order tests; refuted links are removed from findings.</td></tr>
+    <tr><td class="k">Event chains</td><td>Which incident leads into which?</td><td>Second starts within 60 min of the first <b>and</b> a stable link connects their event types. A shared component is shown, not required (problems cross components, e.g. disk → network).</td></tr>
+  </table>
+  <p style="font-size:14px;color:var(--ink-2)">Time step for these tests: HDFS 1 min (only 1.6 days of data), BGL 5 min, OpenSSH
+    and HealthApp 10 min, Windows 1 min, Proxifier 5 min. Code: <span class="path">xai/incidents.py</span>
+    <span class="path">xai/causal.py</span> <span class="path">xai/hawkes.py</span> <span class="path">xai/rootcause.py</span>
+    <span class="path">xai/graph.py</span> <span class="path">agents/correlation.py</span>.</p>
+  <h3>Key results</h3>
+  <div class="nums">
+    <div class="num-card"><div class="big">380 → 86</div><div class="what">HDFS: pairs tested → stable links; 67 also found by PCMCI, 52 confirmed on the test period.</div></div>
+    <div class="num-card"><div class="big">4</div><div class="what">BGL stable links only: BGL changes over 215 days, so few links hold throughout.</div></div>
+    <div class="num-card"><div class="big">E11 → E7/E6</div><div class="what">HDFS: “ask to replicate” comes 120 s before transfer events and survives every Skeptic test.</div></div>
+  </div>
+  <div class="qa"><div class="qq">Is that causation?</div><div class="aa">No. A link means “comes before and helps predict”. That is why we say origin <i>candidates</i>, and the Skeptic tries to break every link before it is shown.</div></div>
+  </div>
+</section>
+
+<!-- ================= PREDICT ================= -->
+<section id="predict">
+  <div class="card stage">
+  <h2><span class="num">6</span>Predict – what happens next</h2>
+  <div class="simple"><b>In short:</b> every time step, a model asks “will a failure start in the next 15, 30 or 60
+    minutes?”. When the score passes a threshold, that step is an <b>alarm</b>. We always compare with two baselines –
+    “Day 1 already shows a High flag” (persistence) and random alarms at the same rate (chance).</div>
+  <table>
+    <tr><th>Piece</th><th>What it is</th></tr>
+    <tr><td class="k">Hazard model (LightGBM)</td><td>The chance a failure starts in each of the next steps, combined into “within 15 / 30 / 60 min”. One model gives all three, so they are always consistent.</td></tr>
+    <tr><td class="k">Why 15 / 30 / 60 min</td><td>They are <b>look-ahead windows</b>, not correlation windows. 15 min ≈ time for on-call to react, 30 min ≈ time to drain or fail over, 60 min ≈ time to plan maintenance. All three are tested; the <b>validation period picks</b> the best lift over chance (BGL: 15 min, lift 1.13 vs 0.71 and 0.48), and the untouched test period agrees (1.30 at 15 min).</td></tr>
+    <tr><td class="k">How alarms work</td><td>Thresholds were set on validation so that only <b>1% (High)</b> / <b>5% (Medium)</b> of failure-free steps alarm. Measured on test: 0.6% and 2.9%. Alarms are shown in the dashboard and passed to the Advisor; nothing is sent or executed (offline replay of historical logs).</td></tr>
+    <tr><td class="k">Explanations</td><td>SHAP for each alarm (which inputs pushed the risk up); precursor event types seen before failures far more often than normally.</td></tr>
+    <tr><td class="k">Drift</td><td>Walk-forward retraining and a population-stability check; BGL drifts (2.7% → 15.1% of features drifted across test folds).</td></tr>
+    <tr><td class="k">Unlabelled systems</td><td>Precursor signatures + CUSUM give a risk percentile, always marked <b>UNSUPERVISED</b>.</td></tr>
+    <tr><td class="k">HDFS blocks</td><td>Predict whether a block will fail from its first 5 events, before any warning line appears.</td></tr>
+  </table>
+  <p style="font-size:14px;color:var(--ink-2)">Code: <span class="path">detect/predict.py</span> <span class="path">detect/precursors.py</span>
+    <span class="path">detect/block_predict.py</span> <span class="path">eval/early_warning.py</span> <span class="path">agents/prediction_agent.py</span>.</p>
+  <h3>Key results</h3>
+  <div class="nums">
+    <div class="num-card"><div class="big">lift 1.30</div><div class="what">BGL, 15 min, 176 test failure episodes: 11.4% caught early at 8.1 false alarms/day. Persistence: lift 1.16.</div></div>
+    <div class="num-card"><div class="big">24% early</div><div class="what">HDFS blocks: 213 of 904 failing blocks flagged before their first warning line, median 6.7 min early (precision 27× the base rate).</div></div>
+    <div class="num-card"><div class="big">&lt; 5 episodes</div><div class="what">HDFS over time and the four unlabelled sets have too few test failures – we say “not enough to judge”.</div></div>
+  </div>
+  <div class="qa"><div class="qq">Why is recall low?</div><div class="aa">BGL changes over 7 months and failures are rare. We show the baselines next to our model; for major BGL failures the simple baseline wins, and we report that.</div></div>
+  </div>
+</section>
+
+<!-- ================= RECOMMEND ================= -->
+<section id="recommend">
+  <div class="card stage">
+  <h2><span class="num">7</span>Recommend – what should we do</h2>
+  <div class="simple"><b>In short:</b> the Advisor is like a junior engineer who must show their working. It only quotes
+    numbers from our tools; if it invents one, the code check replaces the answer with the rules version. If no runbook
+    really fits, it says so. Proposed actions wait for a human – nothing is ever executed.</div>
+  <table>
+    <tr><th>Piece</th><th>What it is</th></tr>
+    <tr><td class="k">Questions</td><td>“Why is this happening?”, “What should I do?”, “Which system is most at risk?” – typed in the chat.</td></tr>
+    <tr><td class="k">Gemini ReAct</td><td>The LLM picks from 4 read tools (top incidents, incident details, recommend, risk overview), up to 6 rounds within 45 s; the validator and overclaim check (“causes”, “proves”, “due to”…) gate the answer.</td></tr>
+    <tr><td class="k">Runbooks</td><td>6 short how-tos written only for patterns we actually found: SSH brute force, BGL memory errors, HDFS block failures, Proxifier connections, HealthApp sensor bursts, Windows servicing.</td></tr>
+    <tr><td class="k">Runbook search</td><td>Our own BM25 text match <b>plus</b> a check that the runbook's trigger event types occur in the incident. Weak on either → <b>withheld</b>.</td></tr>
+    <tr><td class="k">Confidence</td><td>Computed by code: shared trigger events, text-match strength, real labels, minus a point if the Skeptic refuted a link in the chain.</td></tr>
+    <tr><td class="k">Expected impact</td><td>Measured: how many of the incident's anomalies would look normal if the runbook's trigger events disappeared (counterfactual).</td></tr>
+    <tr><td class="k">Approval</td><td>LangGraph workflow advise → <b>pause (interrupt)</b> → record. State is saved in SQLite; decisions go to <span class="path">runs/approvals.jsonl</span> as “approved, not executed”.</td></tr>
+    <tr><td class="k">MCP server</td><td>The same 7 read tools for any AI client (Claude Desktop, MCP Inspector): <code>profile</code> · <code>detect</code> · <code>get_evidence</code> · <code>explain</code> · <code>causal_graph</code> · <code>predict</code> · <code>search_runbooks</code>. Our agents call the same functions directly.</td></tr>
+  </table>
+  <p style="font-size:14px;color:var(--ink-2)">Code: <span class="path">agents/advisor.py</span> <span class="path">agents/runbooks.py</span>
+    <span class="path">agents/approval.py</span> <span class="path">mcp/server.py</span> · runbooks in <span class="path">knowledge/runbooks/</span>.</p>
+  <h3>Key results</h3>
+  <div class="nums">
+    <div class="num-card"><div class="big">High</div><div class="what">BGL → memory-error runbook: several trigger events, strong match, real labels.</div></div>
+    <div class="num-card"><div class="big">Medium</div><div class="what">HDFS → block runbook, lowered because the Skeptic refuted one link in the chain.</div></div>
+    <div class="num-card"><div class="big">Withheld</div><div class="what">Windows: no trigger event matched – no advice rather than a guess.</div></div>
+  </div>
+  <div class="qa"><div class="qq">What stops the LLM from hallucinating?</div><div class="aa">It only sees tool results; a validator checks every number and ID; actions and confidence are computed by code, not written by the LLM.</div></div>
+  </div>
+</section>
+
+<!-- ================= EXTENDED GOALS ================= -->
+<section id="extended">
+  <h2><span class="num">8</span>Extended goals</h2>
+  <p class="sub">The Bosch brief lists four stretch goals. We built all four, and added MCP, health scores, an
+    end-to-end dashboard and an Advisor evaluation.</p>
+  <div class="card">
+  <table>
+    <tr><th>Goal</th><th>What we built</th><th>Where to see it</th><th>Status</th></tr>
+    <tr><td class="k">Root cause with an evidence graph</td><td>Per incident: earlier event types → the incident's event types → incident / failure, from our knowledge graph. Every edge carries an evidence ID; PageRank ranks origin candidates.</td><td>Overview (pick any of the 10 biggest incidents) · Incidents &amp; chains</td><td><span class="badge done">Stretch ✓</span></td></tr>
+    <tr><td class="k">Time to failure</td><td>From the hazard model: the chance the next failure starts in 0–15, 15–30, 30–60 or &gt; 60 min; the most likely band is the estimate, checked against what really happened. HDFS: 14 moments with a ≤ 60 min estimate, failure really came within 60 min for 64%, exact band 36%. BGL rarely commits (6 moments).</td><td>Risk &amp; prediction → Time to failure</td><td><span class="badge done">Stretch ✓</span></td></tr>
+    <tr><td class="k">Natural-language questions</td><td>Advisor chat with Gemini tool calling and a rules fallback; every answer passes the code gate.</td><td>Advisor</td><td><span class="badge done">Stretch ✓</span></td></tr>
+    <tr><td class="k">LangGraph</td><td>The analysis graph (7 agents, ≤ 2 revise loops) and the approval graph with interrupt + SQLite checkpointer.</td><td>Agent trace · Advisor</td><td><span class="badge done">Stretch ✓</span></td></tr>
+    <tr><td class="k">MCP server</td><td>7 read-only tools over stdio; a live check from the dashboard and a log of every call by every client (<span class="path">runs/mcp_calls.jsonl</span>). 7/7 tools answer on all 6 datasets.</td><td>MCP tab</td><td><span class="badge new">Added</span></td></tr>
+    <tr><td class="k">Health score per system and service</td><td>0–100 per system and per component (test period): 100 − up to 40 for problem lines above the service's own normal − up to 40 for lines inside High/Medium anomalies − up to 20 for new event types. ≥ 80 Healthy, 50–80 Watch, &lt; 50 Unhealthy. A ranking aid we defined, not a probability.</td><td>Overview cards · Service health chart</td><td><span class="badge new">Added</span></td></tr>
+    <tr><td class="k">How alarms work</td><td>Replay of any test failure episode: risk line, alarm markers, warning window, lead time (BGL: 42 of 176 test failures alarmed within 15 min before). Plus a chart of why the horizon was chosen.</td><td>Risk &amp; prediction</td><td><span class="badge new">Added</span></td></tr>
+    <tr><td class="k">End-to-end dashboard</td><td>Overview: all six systems → five-stage row with key numbers → service health → incident with evidence graph and Advisor actions.</td><td>Overview</td><td><span class="badge new">Added</span></td></tr>
+    <tr><td class="k">Advisor evaluation</td><td>3 questions × 6 datasets, scored by code: 18/18 pass the gate, 18/18 cite only existing evidence IDs, 6/6 pick the expected runbook or withhold. A small set we wrote – a sanity check, not a benchmark.</td><td><code>python -m logpulse.eval.advisor_eval</code></td><td><span class="badge new">Added</span></td></tr>
+  </table>
+  </div>
+  <h3>Health scores today</h3>
+  <div class="card">
+  <table>
+    <tr><th>System</th><th class="n">Health</th><th>Level</th><th>Lowest service (≥ 50 test lines)</th><th>Note</th></tr>
+    <tr><td>HDFS</td><td class="n">99</td><td><span class="badge done">Healthy</span></td><td><code>dfs.DataNode</code> 60</td><td>real labels</td></tr>
+    <tr><td>BGL</td><td class="n">35</td><td><span class="badge" style="background:var(--bad-soft);color:var(--bad)">Unhealthy</span></td><td><code>MONITOR</code> 0</td><td>drift: many new event types in its test period</td></tr>
+    <tr><td>Windows</td><td class="n">100</td><td><span class="badge done">Healthy</span></td><td><code>CSI</code> 70</td><td>UNSUPERVISED</td></tr>
+    <tr><td>HealthApp</td><td class="n">95</td><td><span class="badge done">Healthy</span></td><td>–</td><td>UNSUPERVISED</td></tr>
+    <tr><td>OpenSSH</td><td class="n">98</td><td><span class="badge done">Healthy</span></td><td><code>sshd</code> 98 (only service)</td><td>UNSUPERVISED</td></tr>
+    <tr><td>Proxifier</td><td class="n">85</td><td><span class="badge done">Healthy</span></td><td><code>YodaoDict.exe</code> 34</td><td>UNSUPERVISED</td></tr>
+  </table>
+  <p style="margin:10px 0 0;font-size:14px;color:var(--ink-2)"><b>Health ≠ risk.</b> Health is how a service looks now compared
+    with its own normal; risk is the chance of a failure soon. A system can be healthy and still show High risk (Windows).</p>
+  </div>
+</section>
+
+<!-- ================= DASHBOARD ================= -->
+<section id="dashboard">
+  <h2><span class="num">9</span>The dashboard – where to find what</h2>
+  <p class="sub">Local Streamlit app on <code>http://127.0.0.1:8501</code>. Pick the dataset in the sidebar (or with
+    <b>Open</b> on the Overview). The sidebar's <b>No LLM</b> switch forces the rules path.</p>
+  <div class="card">
+  <table>
+    <tr><th>Tab</th><th>What it shows</th></tr>
+    <tr><td class="k">Overview</td><td>System cards (risk now, health, worst service, alarms, incidents, Advisor verdict) → five-stage end-to-end row → service health chart → incident picker with evidence graph and Advisor actions.</td></tr>
+    <tr><td class="k">Profile · Timeline</td><td>Format, fields, components, levels, event types, parser accuracy; volume, error rate and top event types over time.</td></tr>
+    <tr><td class="k">Anomalies</td><td>All flags with filters; per anomaly: detectors, SHAP bars, counterfactual, evidence with raw lines.</td></tr>
+    <tr><td class="k">Findings (agents)</td><td>What the agents wrote, Critic verdict, gate result, event chains, evidence-ID viewer.</td></tr>
+    <tr><td class="k">Incidents &amp; chains</td><td>Incidents over time, origin candidates, event chain with Skeptic verdicts, evidence graph.</td></tr>
+    <tr><td class="k">Causal graph</td><td>Network of stable and Hawkes links (“max edges” is only a display limit); “Ask the Skeptic” runs the refutation tests live.</td></tr>
+    <tr><td class="k">Risk &amp; prediction</td><td>Risk over time, alarm replay with lead time, why-this-horizon chart, early-warning table vs baselines, false alarms vs target, drift, SHAP per alarm, time to failure, precursors, HDFS block prediction.</td></tr>
+    <tr><td class="k">Advisor</td><td>Chat, answer with gate result, tool trace, proposed actions with approve / reject / decide later, approval log.</td></tr>
+    <tr><td class="k">MCP</td><td>Server tools, live check over a real connection, client sessions and calls, how to connect another client.</td></tr>
+    <tr><td class="k">Evaluation · Agent trace · Glossary</td><td>Real / pseudo / synthetic metrics and frozen thresholds; every agent step; plain-word definitions.</td></tr>
+  </table>
+  </div>
+</section>
+
+<!-- ================= RESULTS ================= -->
+<section id="results">
+  <h2><span class="num">10</span>Results at a glance</h2>
+  <p class="sub">All measured by us on the test period; full details in <span class="path">docs/PROJECT-CONTEXT.md</span> §9 and §9.1.</p>
+  <div class="card">
+  <table>
+    <tr><th>Stage</th><th>Result</th><th>Basis</th></tr>
+    <tr><td class="k">Parse</td><td>≥ 99.8% of lines parsed; grouping accuracy 0.787–1.000</td><td>LogHub 2k samples</td></tr>
+    <tr><td class="k">Detect – HDFS</td><td>F1 0.890 without labels; 0.992 with LightGBM</td><td><span class="badge lab">real labels</span></td></tr>
+    <tr><td class="k">Detect – BGL</td><td>Precision 0.988, recall 0.338 (Isolation Forest)</td><td><span class="badge lab">real labels</span></td></tr>
+    <tr><td class="k">Detect – unlabelled</td><td>Unseen events 100% caught; OpenSSH F1 0.378 vs pseudo-labels</td><td><span class="badge unl">synthetic / pseudo</span></td></tr>
+    <tr><td class="k">Correlate</td><td>HDFS 86 stable links (52 test-confirmed); BGL 4</td><td>Granger + bootstrap + PCMCI</td></tr>
+    <tr><td class="k">Predict – BGL</td><td>Lift 1.30 at 15 min; 42 of 176 failures alarmed in advance; false alarms 0.6% / 2.9% vs 1% / 5% target</td><td><span class="badge lab">real labels</span></td></tr>
+    <tr><td class="k">Predict – HDFS blocks</td><td>24% of failing blocks flagged before any warning, median 6.7 min</td><td><span class="badge lab">real labels</span></td></tr>
+    <tr><td class="k">Recommend</td><td>Advisor 18/18 gated answers, 6/6 runbook or withhold correct; BGL High, HDFS Medium, Windows withheld</td><td>code-scored question set</td></tr>
+    <tr><td class="k">Repeatability</td><td>Rerun diff = 0 on all 6 datasets</td><td><span class="path">eval/rerun_diff.py</span></td></tr>
+  </table>
+  </div>
+</section>
+
+<!-- ================= SCOPE ================= -->
+<section id="scope">
+  <h2><span class="num">11</span>Scope and limits – what is real and what is simulated</h2>
+  <div class="card">
+    <table>
+      <tr><td class="k">Real labels</td><td>HDFS and BGL: real precision / recall / F1 / MCC and early-warning numbers.</td></tr>
+      <tr><td class="k">No labels</td><td>Windows, HealthApp, OpenSSH, Proxifier: results always marked <b>UNSUPERVISED</b> or <b>SYNTHETIC</b> (injected test anomalies); OpenSSH also has rule-based pseudo-labels.</td></tr>
+      <tr><td class="k">Few failures</td><td>HDFS over time and the four unlabelled sets have fewer than 5 test failure episodes – shown as “not enough to judge”.</td></tr>
+      <tr><td class="k">Actions</td><td>Proposed and recorded only; there is no execution code.</td></tr>
+      <tr><td class="k">AI model</td><td>Gemini free tier (20 requests per model per day); one Advisor question uses 2–5. Every path also runs without the LLM.</td></tr>
+      <tr><td class="k">Privacy</td><td>IPs and hostnames are masked before any text goes to Gemini; the key lives only in <span class="path">.env</span>.</td></tr>
+      <tr><td class="k">Hosting</td><td>None by design: the dashboard runs locally on 127.0.0.1; the data stays on the laptop.</td></tr>
+      <tr><td class="k">Windows log</td><td>First 2 million lines only (27 GB file read as a stream).</td></tr>
+    </table>
+  </div>
+</section>
+
+<!-- ================= RUN ================= -->
+<section id="run">
+  <h2><span class="num">12</span>How to run</h2>
+  <p class="sub">From <span class="path">E:\BGSW</span> in PowerShell (Python 3.11 venv).</p>
+<pre class="cmd"><span class="c"># full pipeline for one dataset: parse → profile → chunk → detect → evaluate → correlate → analyse</span>
+.venv\Scripts\python -m logpulse.cli all --dataset bgl
+<span class="c"># agents only, forced rules path (seconds)</span>
+.venv\Scripts\python -m logpulse.cli analyse --dataset bgl --no-llm
+<span class="c"># Advisor in the terminal, and its evaluation</span>
+.venv\Scripts\python -m logpulse.agents.advisor bgl
+.venv\Scripts\python -m logpulse.eval.advisor_eval
+<span class="c"># MCP: start the server and call all 7 tools</span>
+.venv\Scripts\python -m logpulse.mcp.client_check bgl
+<span class="c"># Gemini + tool-calling smoke test</span>
+.venv\Scripts\python -m logpulse.agents.llm_smoke
+<span class="c"># repeatability (must print "identical") and tests</span>
+.venv\Scripts\python -m logpulse.eval.rerun_diff --dataset all
+.venv\Scripts\python -m tests.test_day2
+<span class="c"># dashboard on http://127.0.0.1:8501</span>
+.venv\Scripts\streamlit run logpulse/ui/app.py</pre>
+</section>
+
+<!-- ================= FOLDER MAP ================= -->
+<section id="map">
+  <h2><span class="num">13</span>Folder map</h2>
+  <p class="sub">Code in <span class="path">logpulse/</span>; tables in <span class="path">data/processed/&lt;dataset&gt;/</span>
+    (Parquet, written only by the pipeline); per-dataset settings and results in <span class="path">artifacts/&lt;dataset&gt;/</span>;
+    traces, approvals and MCP calls in <span class="path">runs/</span>.</p>
+<pre class="tree"><span class="d">E:\BGSW\</span>
+├─ <span class="d">logpulse/</span>
+│  ├─ <span class="d">common/</span>     <span class="f">schema.py config.py ids.py</span>                         <span class="c"># contracts, paths, stable IDs</span>
+│  ├─ <span class="d">ingest/</span>     <span class="f">adapters/ parser.py store.py profile.py download.py</span>  <span class="c"># understand</span>
+│  ├─ <span class="d">detect/</span>     <span class="f">d1 d2 d3 d5 supervised.py run.py</span>                   <span class="c"># detect</span>
+│  │               <span class="f">predict.py precursors.py block_predict.py</span>           <span class="c"># predict</span>
+│  ├─ <span class="d">xai/</span>        <span class="f">shap_explain.py counterfactual.py</span>                   <span class="c"># explain</span>
+│  │               <span class="f">timeline.py incidents.py causal.py hawkes.py</span>        <span class="c"># correlate</span>
+│  │               <span class="f">rootcause.py graph.py</span>                               <span class="c"># origin candidates, knowledge graph</span>
+│  ├─ <span class="d">agents/</span>     <span class="f">orchestrator parser_agent log_analysis correlation</span> <span class="c"># the 7 agents</span>
+│  │               <span class="f">prediction_agent critic advisor approval runbooks</span>
+│  │               <span class="f">tools.py validator.py gate.py graph.py llm.py</span>       <span class="c"># backbone</span>
+│  ├─ <span class="d">mcp/</span>        <span class="f">server.py client_check.py</span>                           <span class="c"># MCP</span>
+│  ├─ <span class="d">ui/</span>         <span class="x">app.py overview.py health.py day2.py</span>                <span class="c"># dashboard</span>
+│  │               <span class="x">advisor_ui.py mcp_ui.py</span>
+│  ├─ <span class="d">eval/</span>       <span class="f">evaluator inject early_warning advisor_eval rerun_diff</span>
+│  └─ <span class="f">cli.py</span>                                                      <span class="c"># one command per step</span>
+├─ <span class="d">knowledge/runbooks/</span>  <span class="f">*.md (6 runbooks)</span>
+├─ <span class="d">tests/</span>               <span class="f">test_agents.py test_day2.py</span>
+├─ <span class="d">artifacts/&lt;dataset&gt;/</span>                                          <span class="c"># settings, models, results JSON</span>
+├─ <span class="d">runs/</span>                                                         <span class="c"># traces, approvals, checkpoints, MCP calls</span>
+└─ <span class="d">docs/</span>                <span class="f">report.html architecture.html day1-summary.html PROJECT-CONTEXT.md</span></pre>
+</section>
+
+<!-- ================= GLOSSARY ================= -->
+<section id="glossary">
+  <h2><span class="num">14</span>Glossary in plain words</h2>
+  <div class="gloss">
+    <div><b>Event type (template)</b>A log message with the changing parts removed, e.g. “Failed password for &lt;*&gt; from &lt;IP&gt;”. IDs like E5; N85 = new after the parser froze.</div>
+    <div><b>Unit</b>What we analyse: an HDFS data block, or a time window (5 s – 10 min depending on the system).</div>
+    <div><b>Anomaly</b>A unit that looks unusual to the detectors. ID like <code>A-…</code>.</div>
+    <div><b>Evidence ID</b><code>EV-…</code>: points to raw log lines, a template, unit statistics, SHAP, a link or an incident.</div>
+    <div><b>Incident</b>Several anomalies close in time with similar event types, treated as one problem. ID like <code>I-…</code>.</div>
+    <div><b>Granger test</b>Checks whether A's recent past helps predict B. Shows order and usefulness, not proof of cause.</div>
+    <div><b>False discovery rate</b>A correction when testing hundreds of pairs, so at most ~5% of kept links are flukes.</div>
+    <div><b>Bootstrap</b>Re-run the test on re-sampled chunks of data 50 times; keep only links that keep showing up.</div>
+    <div><b>PCMCI</b>A second test that checks whether a third event explains both A and B.</div>
+    <div><b>Hawkes</b>Models “aftershocks”: how much one A raises the rate of B right after it.</div>
+    <div><b>Origin candidate</b>An event type ranked as a likely starting point of an incident (PageRank over the links).</div>
+    <div><b>Skeptic</b>The critic agent that tries to break each claimed link before it reaches the findings.</div>
+    <div><b>Hazard model</b>Predicts the chance that a failure starts in each of the next steps.</div>
+    <div><b>Horizon</b>How far ahead we predict: 15, 30 or 60 minutes. Chosen on validation.</div>
+    <div><b>Alarm</b>A time step whose risk passes the High (1% false-alarm) or Medium (5%) threshold.</div>
+    <div><b>Lift vs chance</b>How many more failures we catch early than random alarms at the same rate. Above 1 = better than chance.</div>
+    <div><b>Lead time</b>Minutes between the first alarm and the start of the failure.</div>
+    <div><b>Time to failure</b>The most likely band (0–15, 15–30, 30–60, &gt; 60 min) for the next failure, from the hazard model.</div>
+    <div><b>Health score</b>0–100 per system or service: how it looks now compared with its own normal. Not a probability.</div>
+    <div><b>CUSUM</b>A running total that climbs while counts stay above normal – spots slow build-ups.</div>
+    <div><b>SHAP</b>Shows which inputs pushed a score up or down.</div>
+    <div><b>Counterfactual</b>The smallest change in event counts that would make a unit look normal again.</div>
+    <div><b>BM25</b>A classic text-search score: how well a runbook's words match the question and the incident.</div>
+    <div><b>Runbook</b>A short how-to for one known problem: symptoms, actions, how to verify.</div>
+    <div><b>Code gate</b>The final check: any unsupported number or ID → the answer is replaced by the rules version.</div>
+    <div><b>LangGraph interrupt</b>A deliberate pause in the agent workflow until a human decides.</div>
+    <div><b>MCP</b>Model Context Protocol: a standard plug so any AI assistant can call our tools.</div>
+    <div><b>UNSUPERVISED / SYNTHETIC</b>Results on systems without labels: based on our own flags or on injected test anomalies.</div>
+  </div>
+</section>
+
+<footer>
+  Team LogPulse · Bosch BGSW AI Hackathon 2026 · all results measured by us and recorded in
+  <span class="path">docs/PROJECT-CONTEXT.md</span> (§9, §9.1) · see also <span class="path">docs/architecture.html</span> and
+  <span class="path">docs/day1-summary.html</span>
+</footer>
+</main>
+</body>
+</html>
