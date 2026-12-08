@@ -49,10 +49,11 @@
 </head>
 <body>
 <header><div class="wrap">
-  <div class="k">LogPulse · internal · architecture as built (8 Dec, after Milestone 3b)</div>
+  <div class="k">Team LogPulse · Bosch BGSW AI Hackathon 2026 · architecture as built</div>
   <h1>How LogPulse fits together</h1>
-  <p>Six real system logs go through a deterministic Python pipeline; seven agents read the results through one tool
-    layer, use Gemini to choose and write, and every answer passes a code gate. Humans approve actions; nothing executes.</p>
+  <p>We run six real system logs through a deterministic Python pipeline. Seven agents read the results through one
+    tool layer, use Gemini to choose and write, and every answer passes our code gate. A human approves every action;
+    nothing is executed automatically.</p>
   <div class="legend">
     <span><i class="sw" style="background:#f1ebfb;border-color:#7a4cc2"></i>uses Gemini (AI decides / writes)</span>
     <span><i class="sw" style="background:#e6f5f0;border-color:#0f8a6a"></i>pure code (computes / checks)</span>
@@ -64,7 +65,7 @@
 <main class="wrap">
 <section>
   <h2>The whole system on one page</h2>
-  <p class="sub">Read it top to bottom: people and clients → agents → the one tool layer → the compute pipeline → files on disk.</p>
+  <p class="sub">Top to bottom: people and clients → agents → our single tool layer → the compute pipeline → files on disk.</p>
   <div class="diagram">
 <svg viewBox="0 0 1200 1120" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, system-ui, Arial, sans-serif">
   <defs>
@@ -327,8 +328,8 @@
 
 <section>
   <h2>The agents – 7 agents + 1 code gate</h2>
-  <p class="sub">“Agent” = a step that decides something. Six of them ask Gemini; the checkers are deliberately pure
-    code, so the AI can never approve its own work.</p>
+  <p class="sub">An agent is a step that decides something. Six of ours use Gemini; we kept the checkers as pure code on
+    purpose, so the AI can never approve its own work.</p>
   <div class="card">
   <table>
     <tr><th>#</th><th>Agent</th><th>What it does</th><th>Gemini used for</th><th>Without Gemini</th><th>File</th></tr>
@@ -346,7 +347,7 @@
 </section>
 
 <section>
-  <h2>Three words the panel will ask about</h2>
+  <h2>Key concepts: gate, runbook, IDs</h2>
   <div class="grid3">
     <div class="card concept">
       <h3>Gate (code gate)</h3>
@@ -409,13 +410,13 @@
       <p><code>.venv\Scripts\python -m logpulse.agents.llm_smoke</code> – asks Gemini to call one of our tools and
         prints OK or the exact error.</p>
       <p>Free tier: 20 requests per day <i>per model</i>. One Advisor question uses 2–5; a full
-        <code>analyse</code> run uses several per dataset. Use <code>--no-llm</code> for rehearsals, and keep Gemini
-        for the live questions.</p>
+        <code>analyse</code> run uses several per dataset. Every agent also runs without Gemini
+        (<code>--no-llm</code>), with the same checks.</p>
     </div>
   </div>
 </section>
 
-<footer>LogPulse · architecture as built · companion pages: <span class="path">docs/team-guide.html</span> (who built what) ·
+<footer>Team LogPulse · Bosch BGSW AI Hackathon 2026 · see also <span class="path">docs/team-guide.html</span> (who built what) ·
   <span class="path">docs/PROJECT-CONTEXT.md</span> (decisions and measured results)</footer>
 </main>
 </body>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LogPulse – Day 2 Team Guide</title>
+<title>LogPulse – Our Team and What We Built</title>
 <style>
   :root{
     --ink:#1d2433; --ink-2:#4a5468; --ink-3:#6b7489; --line:#e3e7ee; --bg:#f6f7fa; --card:#ffffff;
@@ -98,9 +98,9 @@
 
   .qa{border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:10px 0;background:#fff}
   .qa .qq{font-weight:700}
-  .qa .qq::before{content:"Panel: ";color:var(--ink-3);font-weight:600}
+  .qa .qq::before{content:"Q: ";color:var(--ink-3);font-weight:600}
   .qa .aa{color:var(--ink-2);margin-top:4px}
-  .qa .aa::before{content:"You: ";color:var(--ink-3);font-weight:600}
+  .qa .aa::before{content:"A: ";color:var(--ink-3);font-weight:600}
 
   .note{background:var(--warn-soft);border:1px solid #f0dcae;border-radius:10px;padding:12px 16px;font-size:14.5px;margin:14px 0}
   .note b{color:var(--warn)}
@@ -133,26 +133,26 @@
 
 <header class="hero">
   <div class="wrap">
-    <div class="kicker">Bosch BGSW AI Hackathon · Internal team guide</div>
-    <h1>LogPulse – Day 2: who built what, and how to explain it</h1>
-    <p class="lead">Multi-agent log intelligence over 6 real system logs. This page maps the four team roles to the
-      code we actually built, in plain words, with the numbers to quote and the questions the panel is likely to ask.</p>
-    <div class="motto">“<b>Agents decide, tools compute, code gates.</b>” &nbsp;The AI chooses and writes; plain Python
-      computes every number; a code check rejects any number the tools did not produce.</div>
-    <div class="meta">Status: 8 Dec · Milestones 3a + 3b built and checked in the dashboard · all numbers on the test
+    <div class="kicker">Team LogPulse · Bosch BGSW AI Hackathon 2026</div>
+    <h1>LogPulse – our team and what we built</h1>
+    <p class="lead">Multi-agent log intelligence over 6 real system logs. We split the work into four roles. This page shows
+      what each of us built, where it lives in the code, how it works and what it achieved.</p>
+    <div class="motto">“<b>Agents decide, tools compute, code gates.</b>” &nbsp;Our principle: the AI chooses and writes, plain
+      Python computes every number, and a code check rejects any number the tools did not produce.</div>
+    <div class="meta">8 Dec 2026 · Milestones 1–3 complete · all numbers on the test
       split (last 20% of time) · rerun gives identical results on all 6 datasets</div>
   </div>
 </header>
 
 <nav class="toc"><div class="wrap">
-  <a href="#story">The story</a>
+  <a href="#story">Overview</a>
   <a href="#map">Folder map</a>
   <a href="#m1">Member 1 · Timeline &amp; causal</a>
   <a href="#m2">Member 2 · Prediction &amp; risk</a>
   <a href="#m3">Member 3 · Correlation &amp; Advisor</a>
   <a href="#m4">Member 4 · MCP, UI &amp; integration</a>
   <a href="#shared">Shared backbone</a>
-  <a href="#honest">Live vs simulated</a>
+  <a href="#honest">Data &amp; scope</a>
   <a href="#run">How to run</a>
   <a href="#glossary">Glossary</a>
 </div></nav>
@@ -171,9 +171,9 @@
 
 <!-- ================= STORY ================= -->
 <section id="story">
-  <h2><span class="num">1</span>The story in 5 questions</h2>
-  <p class="sub">Present the demo in this order. Each step answers one question an operator would ask, and each step is
-    owned by one or two members.</p>
+  <h2><span class="num">1</span>What LogPulse answers – 5 questions</h2>
+  <p class="sub">Our system answers the five questions an operator asks when something goes wrong. Each step is owned by one
+    or two of us.</p>
   <div class="flow">
     <div class="step"><span class="n">1</span><div class="q">What happened?</div>
       <div class="a">Day 1 detectors flag unusual time windows (anomalies), each with the raw log lines as evidence.</div>
@@ -195,7 +195,7 @@
 
 <!-- ================= FOLDER MAP ================= -->
 <section id="map">
-  <h2><span class="num">2</span>Folder map – who owns which files</h2>
+  <h2><span class="num">2</span>Folder map – who built which files</h2>
   <p class="sub">Colours match the members. Code lives in <span class="path">logpulse/</span>; computed tables go to
     <span class="path">data/processed/&lt;dataset&gt;/</span> (Parquet), per-dataset settings and results to
     <span class="path">artifacts/&lt;dataset&gt;/</span> (JSON), traces and approvals to <span class="path">runs/</span>.</p>
@@ -228,7 +228,7 @@
   <div class="mhead"><span class="chip c1">Member 1</span><h2>Timeline &amp; causal analysis</h2>
     <span class="role">XAI module – “what led to what?”</span></div>
 
-  <div class="simple"><b>In one breath:</b> we turn the logs into a table – one row per time step, one column per event
+  <div class="simple"><b>In short:</b> we turn the logs into a table – one row per time step, one column per event
     type, each cell = how often it happened. For every pair of event types we test whether one regularly comes
     <i>before</i> the other and helps predict it. We repeat the test 50 times on reshuffled blocks of data and keep only
     links that keep showing up, so we don't report noise.</div>
@@ -256,9 +256,9 @@
     </div>
   </div>
 
-  <h3>Brief → what we built</h3>
+  <h3>Task → what we built</h3>
   <table>
-    <tr><th>Task in the brief</th><th>What we built (simple words)</th><th>Status</th></tr>
+    <tr><th>Task</th><th>What we built</th><th>Status</th></tr>
     <tr><td class="task">Timeline for anomalies and top event types</td><td>A regular time grid per dataset with counts of the top event types, total volume and the anomaly flags.</td><td class="st"><span class="badge done">Done</span></td></tr>
     <tr><td class="task">Evidence IDs for events</td><td>Every incident, link, origin candidate and prediction gets a stable ID like <code>EV-a1188d4214</code> pointing to where it came from (<span class="path">evidence_d2.parquet</span>).</td><td class="st"><span class="badge done">Done</span></td></tr>
     <tr><td class="task">Time-window event counts</td><td>The grid itself. Step size per dataset: BGL 5 min, OpenSSH/HealthApp 10 min, Proxifier 5 min, Windows/HDFS 1 min.</td><td class="st"><span class="badge done">Done</span></td></tr>
@@ -268,14 +268,14 @@
     <tr><td class="task">HDFS session → 5-minute windows</td><td>HDFS is logged per data block. We place its events on a <b>1-minute</b> grid instead: HDFS covers only 1.6 days, and 5-minute steps would leave too few points for reliable tests.</td><td class="st"><span class="badge diff">Changed</span></td></tr>
   </table>
 
-  <h3>Numbers to quote</h3>
+  <h3>Key results</h3>
   <div class="nums">
     <div class="num-card"><div class="big">380 → 86</div><div class="what">HDFS: pairs tested → stable links. 67 also found by PCMCI, 52 confirmed on the test period.</div></div>
     <div class="num-card"><div class="big">4</div><div class="what">BGL stable links only: BGL changes a lot over its 215 days, so few links hold throughout.</div></div>
     <div class="num-card"><div class="big">E11 → E7/E6</div><div class="what">HDFS example: “ask to replicate” comes 120 s before transfer events; survives all Skeptic tests.</div></div>
   </div>
 
-  <h3>Likely panel questions</h3>
+  <h3>Questions we expect</h3>
   <div class="qa"><div class="qq">Is that causation?</div><div class="aa">No. Granger means “comes before and helps predict”. That's why we say origin <i>candidates</i>, and the Skeptic agent actively tries to break every link before it's shown.</div></div>
   <div class="qa"><div class="qq">Why not just correlation?</div><div class="aa">Correlation has no direction and catches links that are just “everything gets busy at once”. We control for total log volume and require time order.</div></div>
 </section>
@@ -285,7 +285,7 @@
   <div class="mhead"><span class="chip c2">Member 2</span><h2>Prediction &amp; risk</h2>
     <span class="role">ML module – “what happens next?”</span></div>
 
-  <div class="simple"><b>In one breath:</b> for every moment we ask “will a failure start in the next 15 minutes?”.
+  <div class="simple"><b>In short:</b> for every moment we ask “will a failure start in the next 15 minutes?”.
     We compare our model with two simple baselines – “Day 1 already flagged something” and “random alarms”. A
     <b>lift</b> above 1 means better than chance. Systems without labels get a risk score that is clearly marked
     <b>UNSUPERVISED</b>.</div>
@@ -314,9 +314,9 @@
     </div>
   </div>
 
-  <h3>Brief → what we built</h3>
+  <h3>Task → what we built</h3>
   <table>
-    <tr><th>Task in the brief</th><th>What we built (simple words)</th><th>Status</th></tr>
+    <tr><th>Task</th><th>What we built</th><th>Status</th></tr>
     <tr><td class="task">LightGBM prediction for BGL and HDFS</td><td>A LightGBM “hazard” model: for each moment, the chance a failure starts in each of the next steps, combined into “failure within the horizon”.</td><td class="st"><span class="badge done">Done</span></td></tr>
     <tr><td class="task">15, 30 and 60 minute horizons</td><td>All three computed and shown.</td><td class="st"><span class="badge done">Done</span></td></tr>
     <tr><td class="task">Horizon chosen on validation</td><td>We pick the horizon with the best lift on the validation period (BGL → 15 min), never on test.</td><td class="st"><span class="badge done">Done</span></td></tr>
@@ -327,14 +327,14 @@
     <tr><td class="task">High / Medium / Low from validation thresholds</td><td>High = only 1% of normal validation moments score above it, Medium = 5%. On test the real rates were 0.56% and 2.9%, so the promise holds.</td><td class="st"><span class="badge done">Done</span></td></tr>
   </table>
 
-  <h3>Numbers to quote (honest)</h3>
+  <h3>Key results</h3>
   <div class="nums">
     <div class="num-card"><div class="big">lift 1.30</div><div class="what">BGL, 15 min, 176 test episodes: catches 11.4% early at 8.1 false alarms/day – better than chance. Persistence: lift 1.16.</div></div>
     <div class="num-card"><div class="big">24% early</div><div class="what">HDFS blocks: from the first 5 events we flag 24% of failing blocks <i>before</i> their first warning line, median 6.7 min early (F1 0.219, precision 27× the base rate).</div></div>
     <div class="num-card"><div class="big">&lt; 5 episodes</div><div class="what">HDFS over time and the 4 unlabelled sets have too few test failures – we say “not enough to judge” instead of showing a number.</div></div>
   </div>
 
-  <h3>Likely panel questions</h3>
+  <h3>Questions we expect</h3>
   <div class="qa"><div class="qq">Why is recall low?</div><div class="aa">BGL changes over 7 months and failures are rare. We show the baselines right next to our model so you can judge the gain yourself – for major failures the simple baseline actually wins, and we report that.</div></div>
   <div class="qa"><div class="qq">How do you know the High level means something?</div><div class="aa">The thresholds were set on validation to give 1% and 5% false alarms, then checked on test: 0.56% and 2.9%.</div></div>
 </section>
@@ -344,7 +344,7 @@
   <div class="mhead"><span class="chip c3">Member 3</span><h2>Correlation, Advisor &amp; runbooks</h2>
     <span class="role">Agent module – “what should I do?”</span></div>
 
-  <div class="simple"><b>In one breath:</b> the Advisor is like a junior engineer who must show their working. It can
+  <div class="simple"><b>In short:</b> the Advisor is like a junior engineer who must show their working. It can
     only quote numbers that come from our tools; if it invents one, the code check rejects the answer and the safe
     rules-based answer is shown instead. If no runbook really fits, it says so instead of guessing.</div>
 
@@ -369,9 +369,9 @@
     </div>
   </div>
 
-  <h3>Brief → what we built</h3>
+  <h3>Task → what we built</h3>
   <table>
-    <tr><th>Task in the brief</th><th>What we built (simple words)</th><th>Status</th></tr>
+    <tr><th>Task</th><th>What we built</th><th>Status</th></tr>
     <tr><td class="task">Correlation agent: which anomalies to link</td><td>Takes the top 5 incidents (linked ones first, then the biggest) and builds their chains.</td><td class="st"><span class="badge done">Done</span></td></tr>
     <tr><td class="task">Event chains: time order + shared components + lagged tests</td><td>Two incidents are linked if the second starts within 60 min of the first <b>and</b> a stable lagged link connects their event types. A shared component is shown but not required – requiring it would cut real chains across parts of the system (e.g. disk → network).</td><td class="st"><span class="badge diff">Changed</span></td></tr>
     <tr><td class="task">Runbooks: SSH, BGL hardware/kernel, HDFS blocks, HealthApp/Proxifier</td><td>6 runbooks written only from patterns we actually found. Each lists symptoms, likely origin, actions, how to verify and confidence notes.</td><td class="st"><span class="badge done">Done</span></td></tr>
@@ -380,16 +380,16 @@
     <tr><td class="task">Evidence IDs, confidence, expected impact</td><td>Every answer cites <code>EV-…</code>/<code>I-…</code> IDs. <b>Confidence is computed by code</b> (trigger overlap, text match, real labels, Skeptic result). <b>Impact is measured</b>: how many of the incident's anomalies would look normal if the runbook's trigger events disappeared.</td><td class="st"><span class="badge done">Done</span></td></tr>
   </table>
 
-  <h3>Numbers to quote</h3>
+  <h3>Key results</h3>
   <div class="nums">
     <div class="num-card"><div class="big">High</div><div class="what">BGL → memory-error runbook: several trigger events present, strong text match, real labels.</div></div>
     <div class="num-card"><div class="big">Medium</div><div class="what">HDFS → block runbook, lowered because the Skeptic refuted one link in the chain.</div></div>
-    <div class="num-card"><div class="big">Withheld</div><div class="what">Windows: no trigger event matched, so no advice – a good example of honest abstention.</div></div>
+    <div class="num-card"><div class="big">Withheld</div><div class="what">Windows: no trigger event matched, so no advice – we prefer no advice to a guess.</div></div>
   </div>
 
-  <h3>Likely panel questions</h3>
+  <h3>Questions we expect</h3>
   <div class="qa"><div class="qq">What stops the LLM from hallucinating?</div><div class="aa">Three things: it only sees tool results; a validator checks every number and ID against those results; actions and confidence are computed by code, not written by the LLM.</div></div>
-  <div class="qa"><div class="qq">Why your own BM25?</div><div class="aa">It's about 40 lines we can explain line by line, and the real safety comes from the trigger-event check, not from the text search.</div></div>
+  <div class="qa"><div class="qq">Why your own BM25?</div><div class="aa">It's about 40 lines we understand line by line, and the real safety comes from the trigger-event check, not from the text search.</div></div>
 </section>
 
 <!-- ================= MEMBER 4 ================= -->
@@ -397,7 +397,7 @@
   <div class="mhead"><span class="chip c4">Member 4</span><h2>MCP, UI &amp; integration</h2>
     <span class="role">Frontend &amp; integration – “show it, and keep a human in charge”</span></div>
 
-  <div class="simple"><b>In one breath:</b> the dashboard can show everything and record decisions, but it cannot change
+  <div class="simple"><b>In short:</b> the dashboard can show everything and record decisions, but it cannot change
     any system. When the Advisor proposes actions, the workflow literally <b>pauses</b> until a person clicks approve or
     reject. MCP makes the same tools usable from any AI client (e.g. Claude Desktop), so the analysis isn't locked into
     our UI.</div>
@@ -426,9 +426,9 @@
     </div>
   </div>
 
-  <h3>Brief → what we built</h3>
+  <h3>Task → what we built</h3>
   <table>
-    <tr><th>Task in the brief</th><th>What we built (simple words)</th><th>Status</th></tr>
+    <tr><th>Task</th><th>What we built</th><th>Status</th></tr>
     <tr><td class="task">Local MCP server exposing all 7 tools</td><td>Runs over stdio on this laptop. It wraps the same <span class="path">agents/tools.py</span> the agents use – one implementation, two doors.</td><td class="st"><span class="badge done">Done</span></td></tr>
     <tr><td class="task">Each tool takes a dataset</td><td>Yes, all 7 (checked by the client test). <code>detect</code> only reads stored results; it never re-runs the pipeline.</td><td class="st"><span class="badge done">Done</span></td></tr>
     <tr><td class="task">Causal graph tab (Plotly network)</td><td>Event types as nodes coloured by component; stable and Hawkes links; refuted links in red; an “Ask the Skeptic” button runs the refutation tests live.</td><td class="st"><span class="badge done">Done</span></td></tr>
@@ -440,15 +440,15 @@
     <tr><td class="task">Actions never executed automatically</td><td>There is no execution code at all. Approving only writes a line to <span class="path">runs/approvals.jsonl</span>.</td><td class="st"><span class="badge done">Done</span></td></tr>
   </table>
 
-  <h3>Likely panel questions</h3>
+  <h3>Questions we expect</h3>
   <div class="qa"><div class="qq">What happens if someone approves a bad action?</div><div class="aa">Nothing runs. Approval is a recorded decision with the evidence attached; a human still carries it out, and the log shows who decided what.</div></div>
   <div class="qa"><div class="qq">Why MCP?</div><div class="aa">It's a standard way for AI assistants to call tools. Any MCP client can ask our system the same questions, with the same safety rules.</div></div>
 </section>
 
 <!-- ================= SHARED ================= -->
 <section id="shared" class="member ms card">
-  <div class="mhead"><span class="chip cs">Shared</span><h2>The backbone everyone relies on</h2>
-    <span class="role">Know these by name – the panel may ask how the agents are kept honest</span></div>
+  <div class="mhead"><span class="chip cs">Shared</span><h2>The shared backbone</h2>
+    <span class="role">How we keep the agents honest</span></div>
   <table>
     <tr><th>File</th><th>What it does (simple words)</th></tr>
     <tr><td class="task"><span class="path">logpulse/agents/tools.py</span></td><td>The only way agents read data. Every number an agent can mention comes out of one of these functions.</td></tr>
@@ -464,18 +464,18 @@
 
 <!-- ================= HONEST ================= -->
 <section id="honest">
-  <h2><span class="num">3</span>Live vs simulated – say this before the panel asks</h2>
+  <h2><span class="num">3</span>Data and scope – what is real and what is simulated</h2>
   <div class="card">
     <table>
       <tr><td class="task">Real labels</td><td>HDFS and BGL. Their metrics are real precision / recall / F1 / MCC on the test period.</td></tr>
       <tr><td class="task">No labels</td><td>Windows, HealthApp, OpenSSH, Proxifier. Their results are always marked <b>UNSUPERVISED</b> or <b>SYNTHETIC</b> (injected test anomalies).</td></tr>
-      <tr><td class="task">The AI model</td><td>Gemini (<code>gemini-3.5-flash-lite</code>) is connected and its tool calling works. If it errors, is slow (&gt; 45 s) or hits its quota, every agent falls back to its rules path, so the demo never breaks.</td></tr>
+      <tr><td class="task">The AI model</td><td>Gemini (<code>gemini-3.5-flash-lite</code>) is connected and its tool calling works. If it errors, is slow (&gt; 45 s) or hits its quota, every agent falls back to its rules path, so the system keeps working.</td></tr>
       <tr><td class="task">Privacy</td><td>IPs and hostnames are masked before any text goes to Gemini. The key lives only in <span class="path">.env</span>, which is never committed.</td></tr>
       <tr><td class="task">Hosting</td><td>None. The dashboard runs locally on 127.0.0.1.</td></tr>
     </table>
   </div>
-  <div class="note"><b>Demo tip:</b> the free Gemini key allows 20 requests per day per model, and one Advisor question
-    uses 2–5. Ask at most a few live questions, and rehearse with <code>--no-llm</code>. To switch model, change only <code>LLM_MODEL</code> in <span class="path">.env</span> (the same key works for every Gemini model) and restart the dashboard.</div>
+  <div class="note"><b>Note:</b> we use the free Gemini tier (20 requests per day per model); one Advisor question uses 2–5.
+    Every path also runs without the LLM (<code>--no-llm</code>), with the same code checks.</div>
 </section>
 
 <!-- ================= RUN ================= -->
@@ -528,7 +528,7 @@
 </section>
 
 <footer>
-  LogPulse · internal team guide · generated 8 Dec from the code and measured results in
+  Team LogPulse · Bosch BGSW AI Hackathon 2026 · all results measured by us, recorded in
   <span class="path">docs/PROJECT-CONTEXT.md</span> (§9, §9.1) · Markdown version: <span class="path">docs/TEAM-GUIDE.md</span>
 </footer>
 </main>
