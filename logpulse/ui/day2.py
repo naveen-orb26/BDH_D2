@@ -170,7 +170,68 @@ def incidents_tab(ds: str):
     else:
         st.caption("No linked incident within 60 min.")
         ids = []
+    evidence_graph(ds, iid)
     _evidence_box(ds, [r["incident_evidence_id"]] + [x["evidence_id"] for x in rc] + ids)
+
+
+EDGE_STYLE = {"part_of": ("#b0b0b0", "dot", "part of"), "precedes_predicts": ("#3a3a3a", "solid", "precedes & predicts"),
+              "excites": ("#8c8c8c", "dash", "triggers (Hawkes)"), "precursor_of": (REFUTED, "dot", "precursor of failure")}
+
+
+def evidence_graph(ds: str, iid: str, where: str = "incidents"):
+    """Root cause with an evidence graph (stretch goal): the incident, its event types, the kept links between them
+    and one hop back to earlier event types, from the knowledge graph. Every edge carries an evidence ID."""
+    ge = _read(_pq(ds, "graph_edges").as_posix())
+    names = _names(ds)
+    inside = set(ge[(ge["relation"] == "part_of") & (ge["dst"] == iid)]["src"])
+    if not inside:
+        return
+    links = ge[ge["relation"].isin(["precedes_predicts", "excites"]) & ge["dst"].isin(inside)]
+    links = links.sort_values("weight", ascending=False).head(25)
+    outside = sorted(set(links["src"]) - inside)
+    prec = ge[(ge["relation"] == "precursor_of") & ge["src"].isin(inside | set(outside))]
+    edges = pd.concat([ge[(ge["relation"] == "part_of") & (ge["dst"] == iid)], links, prec])
+    # layout: earlier types (left) -> incident types (middle) -> incident / failure (right)
+    pos = {}
+    for col, group in [(0.0, outside), (1.0, sorted(inside))]:
+        for k, n in enumerate(group):
+            pos[n] = (col, 1 - (k + 0.5) / max(len(group), 1))
+    pos[iid] = (2.0, 0.65)
+    if len(prec):
+        pos["failure"] = (2.0, 0.3)
+    fig = go.Figure()
+    for rel, (col, dash, label) in EDGE_STYLE.items():
+        m = edges[edges["relation"] == rel]
+        xs, ys, hx, hy, ht = [], [], [], [], []
+        for e in m.itertuples():
+            if e.src not in pos or e.dst not in pos:
+                continue
+            (x0, y0), (x1, y1) = pos[e.src], pos[e.dst]
+            xs += [x0, x1, None]
+            ys += [y0, y1, None]
+            hx.append((x0 + x1) / 2)
+            hy.append((y0 + y1) / 2)
+            ht.append(f"{e.src} → {e.dst} · {label}<br>weight {e.weight:.3g} · evidence {e.evidence_id}")
+        if xs:
+            fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", name=label, line=dict(color=col, width=2, dash=dash),
+                                     hoverinfo="skip"))
+            fig.add_trace(go.Scatter(x=hx, y=hy, mode="markers", marker=dict(size=10, color="rgba(0,0,0,0)"),
+                                     hovertext=ht, hoverinfo="text", showlegend=False))
+    for group, colour, name in [(outside, SERIES[1], "earlier event type (outside)"),
+                                (sorted(inside), SERIES[0], "event type in the incident")]:
+        if group:
+            fig.add_trace(go.Scatter(x=[pos[n][0] for n in group], y=[pos[n][1] for n in group], mode="markers+text",
+                                     name=name, text=group, textposition="middle left" if colour == SERIES[1]
+                                     else "middle right", marker=dict(size=16, color=colour, line=dict(color="#fff", width=2)),
+                                     hovertext=[f"{n} '{names.get(n, '')[:60]}'" for n in group], hoverinfo="text"))
+    tail = [iid] + (["failure"] if "failure" in pos else [])
+    fig.add_trace(go.Scatter(x=[pos[n][0] for n in tail], y=[pos[n][1] for n in tail], mode="markers+text",
+                             text=tail, textposition="middle right", name="incident / failure", hoverinfo="text",
+                             marker=dict(size=22, symbol="square", color=INK, line=dict(color="#fff", width=2))))
+    fig.update_layout(xaxis=dict(visible=False, range=[-0.4, 2.7]), yaxis=dict(visible=False, range=[-0.05, 1.05]))
+    st.markdown("**Evidence graph** (from the knowledge graph: every edge has an evidence ID – hover it)")
+    st.plotly_chart(_style(fig, 120 + 22 * max(len(inside), len(outside), 4)), use_container_width=True,
+                    key=f"evgraph_{where}_{ds}_{iid}")
 
 
 # ======================= Causal graph =======================
@@ -357,6 +418,9 @@ def risk_tab(ds: str):
     st.plotly_chart(_style(fig, 320, f"Risk over time ({h} min horizon; {bucket} grid step(s) per point)"),
                     use_container_width=True)
 
+    alarm_replay(ds, rp.as_posix(), risk_col, level_col, h, pred)
+    horizon_choice(pred)
+
     st.markdown(f"#### Early warning per episode – test split, {h} min horizon")
     st.dataframe(_metrics_table(ph["test"]), hide_index=True, use_container_width=True)
     st.caption("lift vs chance = early recall / recall of random alarms at the same alarm rate. Above 1 = better than "
@@ -381,6 +445,9 @@ def risk_tab(ds: str):
             fig = go.Figure(go.Bar(x=d["shap"], y=d["feature"], orientation="h", marker_color=SERIES[0],
                                    hovertemplate="%{y}: %{x:+.4f}<extra></extra>"))
             st.plotly_chart(_style(fig, 200, "pushes towards failure"), use_container_width=True)
+
+    if labelled:
+        ttf_section(ds, rp.as_posix())
 
     sig = pd.DataFrame(pred["unsupervised"]["signatures"])
     st.markdown("**Precursor signatures** (event types seen before failure episodes far more often than before "
@@ -437,3 +504,156 @@ def findings_day2(ds: str, fnd: dict) -> list[str]:
                         unsafe_allow_html=True)
             ids += f["evidence_ids"]
     return ids
+
+
+# ======================= Time to failure (stretch goal) =======================
+BANDS = ["0–15 min", "15–30 min", "30–60 min", "> 60 min"]
+
+
+@st.cache_data
+def _ttf_table(path: str) -> pd.DataFrame:
+    """Per step: probability mass per time band from the hazard model's P(within 15/30/60), the most likely band,
+    and the ACTUAL minutes until the next failure episode starts (for the honesty check)."""
+    r = pd.read_parquet(path, columns=["step", "start", "split", "fail", "p15", "p30", "p60"])
+    p = np.maximum.accumulate(r[["p15", "p30", "p60"]].clip(0, 1).to_numpy(), axis=1)   # keep 15 <= 30 <= 60
+    mass = np.column_stack([p[:, 0], p[:, 1] - p[:, 0], p[:, 2] - p[:, 1], 1 - p[:, 2]])
+    r["band"] = np.array(BANDS)[mass.argmax(axis=1)]
+    r[["m15", "m30", "m60", "mgt"]] = mass
+    start_fail = r["fail"].astype(bool) & ~r["fail"].astype(bool).shift(1, fill_value=False)
+    nxt = pd.Series(np.where(start_fail, r["start"], pd.NaT), index=r.index).bfill()
+    r["actual_min"] = (pd.to_datetime(nxt) - pd.to_datetime(r["start"])).dt.total_seconds() / 60
+    r["actual_band"] = pd.cut(r["actual_min"], [-0.1, 15, 30, 60, np.inf], labels=BANDS).astype(str)
+    r.loc[r["actual_min"].isna(), "actual_band"] = "> 60 min"
+    return r
+
+
+def ttf_section(ds: str, path: str):
+    st.markdown("#### Time to failure (from the same hazard model)")
+    st.caption("The hazard model gives P(failure within 15 / 30 / 60 min). The differences give the chance that "
+               "the next failure starts in each time band; the band with the highest chance is the time-to-failure "
+               "estimate. Below: an honest check against what actually happened on the test split.")
+    r = _ttf_table(path)
+    te = r[(r["split"] == "test") & ~r["fail"].astype(bool)]
+    top = te.nlargest(20, "p15")
+    if top.empty:
+        return
+    opts = {f"{x.start} · P(≤15 min) {x.p15:.2f}": x for x in top.itertuples()}
+    x = opts[st.selectbox("Moment (20 highest-risk test moments)", list(opts), key=f"ttf_pick_{ds}")]
+    a, b = st.columns([3, 2])
+    with a:
+        fig = go.Figure(go.Bar(x=BANDS, y=[x.m15, x.m30, x.m60, x.mgt], marker_color=SERIES[0],
+                               marker_line=dict(color="#ffffff", width=2),
+                               hovertemplate="%{x}: %{y:.1%}<extra></extra>"))
+        fig.update_yaxes(tickformat=".0%", title="chance the next failure starts in this band")
+        st.plotly_chart(_style(fig, 260, f"Time-to-failure estimate at {x.start}"), use_container_width=True)
+    with b:
+        st.metric("Estimate", x.band)
+        st.metric("Actually happened", "no failure within 60 min" if not (x.actual_min <= 60)
+                  else f"after {x.actual_min:.0f} min")
+    warn = te[te["band"] != "> 60 min"]
+    if len(warn):
+        hit = (warn["band"] == warn["actual_band"]).mean()
+        within = (warn["actual_band"] != "> 60 min").mean()
+        c = st.columns(3)
+        c[0].metric("Test moments with a ≤ 60 min estimate", f"{len(warn):,}")
+        c[1].metric("…failure really came within 60 min", f"{within:.0%}")
+        c[2].metric("…in exactly the estimated band", f"{hit:.0%}")
+        ct = pd.crosstab(warn["band"], warn["actual_band"]).reindex(index=BANDS[:3], columns=BANDS, fill_value=0)
+        ct.index.name = "estimated ↓ / actual →"
+        st.dataframe(ct, use_container_width=True)
+    else:
+        st.caption("On the test split the model never estimates a failure within 60 min (all moments: > 60 min).")
+
+
+# ======================= How alarms work: replay one failure episode =======================
+@st.cache_data
+def _episodes(path: str) -> pd.DataFrame:
+    r = pd.read_parquet(path, columns=["step", "start", "split", "fail"])
+    f = r["fail"].astype(bool).to_numpy()
+    f = f | (np.r_[False, f[:-1]] & np.r_[f[1:], False])      # same episode rule as scoring: gaps of 1 step merge
+    starts = np.flatnonzero(f & ~np.r_[False, f[:-1]])
+    ends = np.flatnonzero(f & ~np.r_[f[1:], False])
+    ep = pd.DataFrame({"i0": starts, "i1": ends})
+    ep["start"], ep["end"], ep["split"] = r["start"].iloc[starts].values, r["start"].iloc[ends].values, r["split"].iloc[starts].values
+    return ep
+
+
+def alarm_replay(ds: str, path: str, risk_col: str, level_col: str, h: int, pred: dict):
+    st.markdown("#### How an alarm works – replay one failure episode")
+    thr = pred["per_horizon"][str(h)].get("thresholds") or {}
+    st.caption("Every grid step (" + f"{pred['grid_s']} s" + ") the model scores the latest logs. If the score passes the "
+               "High or Medium threshold, that step is an alarm. Thresholds were fixed on the validation period so that "
+               "only 1% (High) / 5% (Medium) of failure-free steps alarm – a controlled false-alarm rate. Alarms are "
+               "shown here and passed to the Advisor; nothing is sent or executed automatically (offline replay of "
+               "historical logs).")
+    ep = _episodes(path)
+    ep = ep[ep["split"] == "test"]
+    if ep.empty:
+        st.caption("No failure episode in the test period.")
+        return
+    r = pd.read_parquet(path, columns=["start", "fail", risk_col, level_col])
+    hs = max(1, int(h * 60 // pred["grid_s"]))
+    alarmed = []
+    for e in ep.itertuples():
+        lo = max(0, e.i0 - hs)
+        lv = r[level_col].iloc[lo:e.i0]
+        hit = np.flatnonzero(lv.isin(["High", "Medium"]).to_numpy())
+        alarmed.append((e.i0 - (lo + hit[0])) * pred["grid_s"] / 60 if len(hit) else None)
+    ep = ep.assign(lead=alarmed)
+    caught = ep[ep["lead"].notna()]
+    opts = {f"{str(x.start)[:16]} · " + (f"alarm {x.lead:.0f} min before" if pd.notna(x.lead) else "missed"): x
+            for x in pd.concat([caught, ep[ep["lead"].isna()]]).head(40).itertuples()}
+    c1, c2 = st.columns([3, 1])
+    x = opts[c1.selectbox(f"Failure episode ({len(caught)} of {len(ep)} test episodes got an alarm within {h} min "
+                          "before they started)", list(opts), key=f"replay_{ds}_{h}")]
+    c2.metric("Lead time", f"{x.lead:.0f} min" if pd.notna(x.lead) else "missed")
+    pad = max(hs * 3, 12)
+    w = r.iloc[max(0, x.i0 - pad): min(len(r), x.i1 + pad // 3 + 1)]
+    fig = go.Figure(go.Scatter(x=w["start"], y=w[risk_col], mode="lines", name="risk score",
+                               line=dict(color=SERIES[0], width=2), hovertemplate="%{x}<br>%{y:.3f}<extra></extra>"))
+    for lvl in ["High", "Medium"]:
+        m = w[w[level_col] == lvl]
+        fig.add_trace(go.Scatter(x=m["start"], y=m[risk_col], mode="markers", name=f"alarm {SEV_ICON[lvl]}",
+                                 marker=dict(color=SEV_COLOR[lvl], size=10, symbol=SEV_SYMBOL[lvl],
+                                             line=dict(color="#fff", width=1.5))))
+    fig.add_vrect(x0=x.start, x1=x.end if x.end != x.start else pd.Timestamp(x.start) + pd.Timedelta(seconds=pred["grid_s"]),
+                  fillcolor=REFUTED, opacity=0.15, line_width=0, annotation_text="failure", annotation_position="top right")
+    fig.add_vrect(x0=pd.Timestamp(x.start) - pd.Timedelta(minutes=h), x1=x.start, fillcolor=SERIES[3], opacity=0.12,
+                  line_width=0, annotation_text=f"{h} min warning window", annotation_position="top left")
+    fig.update_yaxes(title="risk score")
+    st.plotly_chart(_style(fig, 300, "Risk before and during the episode"), use_container_width=True,
+                    key=f"replay_fig_{ds}_{h}")
+    if thr:
+        st.caption(f"Thresholds for this horizon (on the model's raw score, chosen on validation): "
+                   f"High ≥ {thr['High']:.3f}, Medium ≥ {thr['Medium']:.3f}. The line shows the calibrated probability.")
+
+
+def horizon_choice(pred: dict):
+    """Why 15 / 30 / 60 min: we test all three and let the validation period pick; test is shown beside it."""
+    ph = pred["per_horizon"]
+    if len(ph) < 2:
+        return
+    st.markdown("#### Why this horizon? (15 / 30 / 60 min are all tested; validation picks)")
+    rows = []
+    for hh, v in ph.items():
+        for split in ["val", "test"]:
+            d = v[split]
+            m = d if "lift_vs_chance" in d else next((d[k] for k in d if k.startswith("hazard frozen")), next(iter(d.values())))
+            rows.append({"horizon": f"{hh} min", "period": "validation (used to choose)" if split == "val" else "test (never used)",
+                         "lift": m["lift_vs_chance"], "early": m["early_recall"], "fa": m["false_alarms_day"]})
+    d = pd.DataFrame(rows)
+    fig = go.Figure()
+    for k, per in enumerate(d["period"].unique()):
+        m = d[d["period"] == per]
+        fig.add_trace(go.Bar(x=m["horizon"], y=m["lift"], name=per, marker_color=SERIES[k],
+                             marker_line=dict(color="#fff", width=2),
+                             customdata=np.stack([m["early"], m["fa"]], axis=-1),
+                             hovertemplate="%{x}: lift %{y:.2f}<br>early recall %{customdata[0]:.1%} · "
+                                           "%{customdata[1]:.1f} false alarms/day<extra></extra>"))
+    fig.add_hline(y=1, line_dash="dot", line_color=INK2, annotation_text="chance = 1.0", annotation_position="top left")
+    fig.update_layout(barmode="group", yaxis_title="lift vs chance (higher = better)")
+    st.plotly_chart(_style(fig, 260, f"Recommended: {pred['recommended_horizon_min']} min ({pred['recommended_by']})"),
+                    use_container_width=True, key=f"hz_{pred['dataset']}")
+    st.caption("15 min ≈ time for on-call to react, 30 min ≈ time to drain / fail over, 60 min ≈ time to plan "
+               "maintenance. The look-ahead is a prediction window, separate from the correlation grid (the time "
+               "step the logs are counted in).")

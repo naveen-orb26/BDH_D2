@@ -102,7 +102,7 @@ Tools return an `AnomalyReport` (Pydantic): anomaly + evidence + shap_top_k + co
 12. Real results go into PROJECT-CONTEXT §9 with how they were measured.
 
 ## Phases
-Mark `[x]` as items finish. **Current phase: Day 2, Phase 4 (Milestone 3b) built; Phase 5 (end-to-end demo) next.**
+Mark `[x]` as items finish. **Current phase: Day 2, Phase 5 (end-to-end demo) in progress: dashboard flow done; rehearsal and pitch left.**
 
 ### Phase 0 – Setup 
 - [x] Repo skeleton as above; `requirements.txt` (pandas, pyarrow, duckdb, drain3, scikit-learn, lightgbm, shap, langgraph, langchain-core, streamlit, plotly, pydantic, python-dotenv); `.env.example`; `.gitignore`
@@ -152,14 +152,14 @@ Before starting: re-read PROJECT-CONTEXT §0, §9 and §10 (what actually works 
 - [x] `knowledge/runbooks/*.md`: one file per pattern we actually found (e.g. SSH brute force, BGL hardware/kernel errors, HDFS block failures), each with actions, expected impact, confidence notes
 - [x] BM25 runbook search tool; withhold the answer when the evidence is weak
 - [x] **Advisor agent** (Gemini ReAct + rules fallback, `agents/advisor.py`) (ReAct + RAG): answers "Why is X happening?", "What should I do?", "Which system is most at risk?" using read tools + runbooks; returns actions with confidence + expected impact + evidence IDs
-- [ ] *3b phase A (done 8 Dec): runbooks, own BM25 + trigger-event match with abstain, Advisor rules path (`agents/advisor.py`, `agents/runbooks.py`), Advisor tab with chat + approve/reject recorded in `runs/approvals.jsonl`. Phase B: interrupt + SQLite checkpointer, MCP server, counterfactual expected impact, LLM ReAct, advisor eval.*
+- [x] *3b phase A (done 8 Dec): runbooks, own BM25 + trigger-event match with abstain, Advisor rules path (`agents/advisor.py`, `agents/runbooks.py`), Advisor tab with chat + approve/reject recorded in `runs/approvals.jsonl`. Phase B: interrupt + SQLite checkpointer, MCP server, counterfactual expected impact, LLM ReAct, advisor eval.*
 - [x] LangGraph `interrupt`: actions are proposals and wait for human approval in the UI; nothing executes
-- [x] MCP server (`mcp/server.py`) exposing the same tools (`profile`, `detect`, `get_evidence`, `explain`, `causal_graph`, `predict`, `search_runbooks`), each taking `dataset`; agents switch to calling it
+- [x] MCP server (`mcp/server.py`) exposing the same tools (`profile`, `detect`, `get_evidence`, `explain`, `causal_graph`, `predict`, `search_runbooks`), each taking `dataset`; agents call the same `tools.py` functions in-process, MCP is for outside clients (dashboard MCP tab: live check + call log)
 - [x] UI: chat panel to the Orchestrator; approve/reject buttons for actions
 **Done when:** a typed question gets a grounded answer with clickable evidence IDs, and proposed actions wait for approval.
 
 ### Phase 5 – End-to-end demo + pitch 
-- [ ] One dashboard flow: overview (risk per dataset) → incident view (evidence, SHAP, counterfactual, causal chain, prediction, actions) → chat
+- [x] One dashboard flow: overview (risk per dataset) → incident view (evidence, SHAP, counterfactual, causal chain, prediction, actions) → chat
 - [ ] Rerun-diff = 0; "LLM off" fallback demo works; demo rehearsed twice on a clean run
 - [ ] PROJECT-CONTEXT §9 filled with real numbers; §0 says what is live vs simulated
 - [ ] 5-min pitch from PROJECT-CONTEXT §12; Docker only if everything else is done

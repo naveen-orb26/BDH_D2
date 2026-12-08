@@ -21,14 +21,42 @@ from logpulse.agents import tools  # noqa: E402
 from logpulse.common.config import DATASETS, LABELLED, RUNS_DIR, artifacts, processed  # noqa: E402
 from logpulse.ingest.store import query  # noqa: E402
 from logpulse.ui import day2  # noqa: E402
-from logpulse.ui import advisor_ui  # noqa: E402
+from logpulse.ui import advisor_ui, mcp_ui, overview  # noqa: E402
 
 SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 SEV_COLOR = {"High": "#dc3c3d", "Medium": "#f18a59", "Low": "#fbb315"}
 SEV_ICON = {"High": "▲ High", "Medium": "◆ Medium", "Low": "● Low"}
 INK, INK2, GRID = "#191919", "#666666", "#e7e7e7"
 
-st.set_page_config(page_title="LogPulse", layout="wide")
+st.set_page_config(page_title="LogPulse", layout="wide", page_icon="📈")
+
+CSS = """
+<style>
+.block-container {padding-top: 3rem; max-width: 1500px}
+.lp-hero {background: linear-gradient(120deg, #14213d 0%, #1f3a6e 100%); color: #fff; border-radius: 14px;
+          padding: 18px 24px; margin-bottom: 10px}
+.lp-hero h1 {color: #fff; font-size: 1.7rem; margin: 0; padding: 0}
+.lp-hero p {color: #d6deee; margin: 4px 0 10px; font-size: .95rem}
+.lp-flow {display: flex; gap: 6px; flex-wrap: wrap; align-items: center}
+.lp-chip {background: #22345c; border: 1px solid #3a5288; border-radius: 999px; padding: 3px 12px; font-size: .82rem;
+          color: #fff}
+.lp-arrow {color: #9fb3d9}
+.lp-motto {float: right; color: #ffd27a; font-weight: 600; font-size: .9rem}
+.lp-stage {background: #fff; border: 1px solid #e3e7ee; border-top: 4px solid #1f5fbf; border-radius: 12px;
+           padding: 12px 14px; height: 100%; min-height: 190px}
+.lp-stage-t {font-weight: 700; font-size: 1rem; margin-bottom: 6px}
+.lp-kv {display: flex; justify-content: space-between; gap: 8px; font-size: .86rem; padding: 3px 0;
+        border-bottom: 1px dashed #edf0f5}
+.lp-kv span {color: #6b7489} .lp-kv b {text-align: right}
+.lp-stage-w {color: #1f5fbf; font-size: .78rem; margin-top: 8px}
+div[data-testid="stMetric"] {background: #fff; border: 1px solid #e3e7ee; border-radius: 10px; padding: 8px 12px}
+div[data-testid="stVerticalBlockBorderWrapper"] {background: #fff; border-radius: 12px}
+.stTabs [data-baseweb="tab-list"] {gap: 2px; background: #fff; border-radius: 10px; padding: 2px 6px;
+                                   border: 1px solid #e3e7ee}
+.stTabs [data-baseweb="tab"] {padding: 6px 10px}
+</style>
+"""
+st.markdown(CSS, unsafe_allow_html=True)
 
 
 def style(fig, height=260):
@@ -119,7 +147,12 @@ def human(n) -> str:
 ready = [d for d in DATASETS if (processed(d) / "profile.json").exists()]
 st.sidebar.title("LogPulse")
 st.sidebar.caption("Agents decide · tools compute · code gates")
-ds = st.sidebar.selectbox("Dataset", ready, index=ready.index("bgl") if "bgl" in ready else 0)
+if not ready:
+    st.error(f"No processed dataset found under {processed('x').parent}. Run the pipeline first "
+             "(python -m logpulse.cli all --dataset <name>) or set LOGPULSE_DATA in .env.")
+    st.stop()
+st.session_state.setdefault("ds_pick", "bgl" if "bgl" in ready else ready[0])
+ds = st.sidebar.selectbox("Dataset", ready, key="ds_pick")
 if SHARE_MODE:       # public link: visitors can look, but cannot run anything or overwrite results
     st.sidebar.info("Shared view (read-only). Results were produced on the team's laptop.")
 else:
@@ -132,13 +165,27 @@ else:
 st.sidebar.markdown("**Mode:** " + ("labelled (real labels)" if ds in LABELLED else
                                     "unlabelled: results are SYNTHETIC / PSEUDO"))
 
+labels_note = "real labels" if ds in LABELLED else "no labels: results SYNTHETIC / UNSUPERVISED"
+st.markdown(f"""<div class="lp-hero"><span class="lp-motto">Agents decide · tools compute · code gates</span>
+<h1>LogPulse – predictive incident intelligence</h1>
+<p>Six real system logs · 7 agents (LangGraph) · every number checked by code · now viewing <b>{ds}</b> ({labels_note})</p>
+<div class="lp-flow"><span class="lp-chip">1 Understand</span><span class="lp-arrow">→</span>
+<span class="lp-chip">2 Detect</span><span class="lp-arrow">→</span><span class="lp-chip">3 Correlate</span>
+<span class="lp-arrow">→</span><span class="lp-chip">4 Predict</span><span class="lp-arrow">→</span>
+<span class="lp-chip">5 Recommend</span><span class="lp-arrow">→</span><span class="lp-chip">Human approves</span></div></div>""",
+            unsafe_allow_html=True)
+
 prof = load_json(p(ds, "profile.json"))
 has_detect = (processed(ds) / "anomalies.parquet").exists()
-tabs = st.tabs(["Profile", "Timeline", "Anomalies", "Findings (agents)", "Incidents & chains", "Causal graph",
-                "Risk & prediction", "Advisor", "Evaluation", "Agent trace", "Glossary"])
+tabs = st.tabs(["Overview", "Profile", "Timeline", "Anomalies", "Findings (agents)", "Incidents & chains", "Causal graph",
+                "Risk & prediction", "Advisor", "MCP", "Evaluation", "Agent trace", "Glossary"])
+
+# ---------------- Overview ----------------
+with tabs[0]:
+    overview.overview_tab(ready, ds)
 
 # ---------------- Profile ----------------
-with tabs[0]:
+with tabs[1]:
     st.subheader(f"{ds}: {prof['file']}")
     explain("From raw lines", "Units, splits")
     c = st.columns(6)
@@ -171,7 +218,7 @@ with tabs[0]:
                  use_container_width=True)
 
 # ---------------- Timeline ----------------
-with tabs[1]:
+with tabs[2]:
     if not (processed(ds) / "units.parquet").exists():
         st.warning("Run `chunk` first.")
     else:
@@ -200,7 +247,7 @@ with tabs[1]:
                         use_container_width=True)
 
 # ---------------- Anomalies ----------------
-with tabs[2]:
+with tabs[3]:
     if not has_detect:
         st.warning("Run `detect` first.")
     else:
@@ -256,7 +303,7 @@ with tabs[2]:
                         st.code("\n".join(f"{x['line_no']:>9}  {x['text']}" for x in lines), language=None)
 
 # ---------------- Findings ----------------
-with tabs[3]:
+with tabs[4]:
     fnd = load_json(p(ds, "findings.json"))
     if not fnd:
         st.warning("Run the agents (sidebar) first.")
@@ -300,20 +347,22 @@ with tabs[3]:
                         language=None)
 
 # ---------------- Day 2 (Milestone 3a) ----------------
-with tabs[4]:
-    explain("Day 2")
-    day2.incidents_tab(ds)
 with tabs[5]:
     explain("Day 2")
-    day2.causal_tab(ds)
+    day2.incidents_tab(ds)
 with tabs[6]:
     explain("Day 2")
-    day2.risk_tab(ds)
+    day2.causal_tab(ds)
 with tabs[7]:
+    explain("Day 2")
+    day2.risk_tab(ds)
+with tabs[8]:
     advisor_ui.advisor_tab(ds)
+with tabs[9]:
+    mcp_ui.mcp_tab(ds)
 
 # ---------------- Evaluation ----------------
-with tabs[8]:
+with tabs[10]:
     ev = load_json(p(ds, "evaluation.json"))
     thr = load_json((artifacts(ds) / "thresholds.json").as_posix())
     if not ev:
@@ -340,7 +389,7 @@ with tabs[8]:
             st.dataframe(pd.DataFrame(thr).T, use_container_width=True)
 
 # ---------------- Trace ----------------
-with tabs[9]:
+with tabs[11]:
     tp = RUNS_DIR / f"{ds}_latest.jsonl"
     if not tp.exists():
         st.warning("No agent run yet.")
@@ -354,7 +403,7 @@ with tabs[9]:
                      hide_index=True, use_container_width=True)
 
 # ---------------- Glossary ----------------
-with tabs[10]:
+with tabs[12]:
     st.caption("Source: docs/PROJECT-CONTEXT.md section 13 (edit it there).")
     for title, body in glossary().items():
         st.markdown(f"### {title}\n\n{body}")
