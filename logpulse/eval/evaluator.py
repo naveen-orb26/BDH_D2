@@ -63,6 +63,7 @@ def pseudo_labels_openssh(units: pd.DataFrame, counts: pd.DataFrame, templates: 
 
 
 def evaluate(dataset: str) -> dict:
+    from logpulse.eval.early_warning import evaluate_early_warning
     from logpulse.eval.inject import run_injection
     out, art = processed(dataset), artifacts(dataset)
     sc = pd.read_parquet(out / "scores.parquet")
@@ -90,6 +91,7 @@ def evaluate(dataset: str) -> dict:
         for name, pred in vote_columns(sc_i[test], dets).items():
             pr["detectors"][name] = metrics(yt, pred, None, days)
         res["pseudo"] = pr
+    res["early_warning"] = evaluate_early_warning(dataset)
     (out / "evaluation.json").write_text(json.dumps(res, indent=2))
     print_summary(res)
     return res
