@@ -1,4 +1,4 @@
-# LogPulse Day 2 – who owns what, and how to explain it to the panel
+# LogPulse Day 2 
 
 One sentence for the panel: **"Agents decide, tools compute, code gates."** The LLM chooses and writes;
 plain Python computes every number; a code gate rejects any number or ID that a tool did not produce.
